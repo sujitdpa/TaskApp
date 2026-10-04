@@ -15,26 +15,34 @@ import {
   syncAllTasksToNeon 
 } from './services/neonService';
 
-import { processVoiceNote } from './services/geminiService';
+import { processVoiceNote, getStoredGeminiKey, detectGeminiNano } from './services/geminiService';
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from './services/voiceService';
 
 import { 
   Mic, 
   MicOff, 
-  Plus, 
   Search, 
   Settings, 
-  CheckCircle2, 
-  X, 
-  Cloud, 
-  ArrowUp 
+  Sun, 
+  Moon, 
+  Sparkles, 
+  ArrowUp,
+  X
 } from 'lucide-react';
-import confetti from 'canvas-confetti';
 
 export default function App() {
   const [tasks, setTasks] = useState([]);
   const [activeTab, setActiveTab] = useState('all'); // 'today' | 'all' | 'done'
-  const [theme, setTheme] = useState('dark');
+
+  // Persistent Light & Dark Theme
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('auratask_theme') || 'dark';
+    } catch (e) {
+      return 'dark';
+    }
+  });
+
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -49,6 +57,9 @@ export default function App() {
   const [isNeonConnected, setIsNeonConnected] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  // Gemini state indicator
+  const [hasRealGemini, setHasRealGemini] = useState(false);
+
   // Simple Toast
   const [toast, setToast] = useState('');
 
@@ -57,9 +68,14 @@ export default function App() {
     setTimeout(() => setToast(''), 3000);
   };
 
-  // Sync theme
+  // Sync theme to DOM & localStorage
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('auratask_theme', theme);
+    } catch (e) {
+      console.warn('Failed to save theme in localStorage', e);
+    }
   }, [theme]);
 
   // Initial load
@@ -68,6 +84,18 @@ export default function App() {
       const local = loadLocalTasks();
       setTasks(local);
 
+      // Check Gemini connection
+      if (getStoredGeminiKey()) {
+        setHasRealGemini(true);
+      } else {
+        detectGeminiNano().then(nano => {
+          if (nano.supported && nano.available) {
+            setHasRealGemini(true);
+          }
+        });
+      }
+
+      // Check Neon DB
       if (neonUrl) {
         try {
           await testNeonConnection(neonUrl);
@@ -110,7 +138,6 @@ export default function App() {
     const raw = (textToAdd || inputText).trim();
     if (!raw) return;
 
-    // Process natural language voice/text
     const processed = processVoiceNote(raw);
 
     const newTask = {
@@ -161,7 +188,6 @@ export default function App() {
   // Voice Note Recording
   const handleToggleVoice = () => {
     if (isRecordingVoice) {
-      // Stop recording and add task
       if (recognizerRef.current) {
         recognizerRef.current.stop();
       }
@@ -226,7 +252,7 @@ export default function App() {
     setInputText('');
   };
 
-  // Filter tasks based on tabs and search
+  // Filter tasks
   const todayDate = new Date().toISOString().split('T')[0];
 
   const filteredTasks = tasks.filter(t => {
@@ -243,7 +269,6 @@ export default function App() {
     if (activeTab === 'done') {
       return t.completed;
     }
-    // 'all' tab
     return !t.completed;
   });
 
@@ -267,6 +292,15 @@ export default function App() {
         </div>
 
         <div className="header-actions">
+          {/* Quick 1-Tap Light/Dark Toggle (Persistent) */}
+          <button 
+            className="icon-btn" 
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
+          >
+            {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+
           {/* Search Toggle */}
           <button 
             className="icon-btn" 
@@ -279,7 +313,7 @@ export default function App() {
             {searchOpen ? <X size={16} /> : <Search size={16} />}
           </button>
 
-          {/* Settings / Cloud Modal */}
+          {/* Settings / Cloud / AI Modal */}
           <button 
             className="icon-btn" 
             onClick={() => setIsSettingsOpen(true)}
