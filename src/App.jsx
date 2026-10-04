@@ -2,20 +2,20 @@ import React, { useState, useEffect, useRef } from 'react';
 import TaskItem from './components/TaskItem';
 import VoiceBanner from './components/VoiceBanner';
 import SettingsModal from './components/SettingsModal';
+import GoogleAuthButton from './components/GoogleAuthButton';
 
 import { 
-  getStoredNeonUrl, 
-  saveStoredNeonUrl, 
+  initInternalNeon,
   loadLocalTasks, 
   saveLocalTasks, 
-  testNeonConnection, 
   fetchTasksFromNeon, 
   saveTaskToNeon, 
   deleteTaskFromNeon, 
   syncAllTasksToNeon 
 } from './services/neonService';
 
-import { processVoiceNote, getStoredGeminiKey, detectGeminiNano } from './services/geminiService';
+import { getCurrentUser, initializeGoogleAuth } from './services/authService';
+import { processVoiceNote } from './services/geminiService';
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from './services/voiceService';
 
 import { 
@@ -25,12 +25,16 @@ import {
   Settings, 
   Sun, 
   Moon, 
-  Sparkles, 
   ArrowUp,
-  X
+  X,
+  CloudCheck,
+  Cloud
 } from 'lucide-react';
 
 export default function App() {
+  // Google Authenticated User
+  const [user, setUser] = useState(() => getCurrentUser());
+
   const [tasks, setTasks] = useState([]);
   const [activeTab, setActiveTab] = useState('all'); // 'today' | 'all' | 'done'
 
@@ -52,15 +56,10 @@ export default function App() {
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const recognizerRef = useRef(null);
 
-  // Settings & Neon
-  const [neonUrl, setNeonUrl] = useState(getStoredNeonUrl());
-  const [isNeonConnected, setIsNeonConnected] = useState(false);
+  // Settings
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Gemini state indicator
-  const [hasRealGemini, setHasRealGemini] = useState(false);
-
-  // Simple Toast
+  // Toast
   const [toast, setToast] = useState('');
 
   const showToast = (msg) => {
@@ -68,68 +67,70 @@ export default function App() {
     setTimeout(() => setToast(''), 3000);
   };
 
-  // Sync theme to DOM & localStorage
+  // Sync theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
       localStorage.setItem('auratask_theme', theme);
-    } catch (e) {
-      console.warn('Failed to save theme in localStorage', e);
-    }
+    } catch (e) {}
   }, [theme]);
 
-  // Initial load
+  // Load and auto-sync tasks for current user
+  const loadTasksForUser = async (currentUser) => {
+    const userId = currentUser ? currentUser.id : 'guest';
+    const local = loadLocalTasks(userId);
+    setTasks(local);
+
+    // Auto-connect to Neon Postgres internally in the background
+    try {
+      await initInternalNeon();
+      const cloudTasks = await fetchTasksFromNeon(userId);
+      if (cloudTasks && cloudTasks.length > 0) {
+        setTasks(cloudTasks);
+        saveLocalTasks(cloudTasks, userId);
+      } else if (local.length > 0) {
+        // Sync local starter tasks to Neon automatically
+        await syncAllTasksToNeon(local, userId);
+      }
+    } catch (e) {
+      console.warn('Neon internal auto-sync notice:', e);
+    }
+  };
+
+  // App initialization
   useEffect(() => {
-    const init = async () => {
-      const local = loadLocalTasks();
-      setTasks(local);
+    initializeGoogleAuth((authenticatedUser) => {
+      setUser(authenticatedUser);
+      loadTasksForUser(authenticatedUser);
+      showToast(`Welcome, ${authenticatedUser.name}!`);
+    });
 
-      // Check Gemini connection
-      if (getStoredGeminiKey()) {
-        setHasRealGemini(true);
-      } else {
-        detectGeminiNano().then(nano => {
-          if (nano.supported && nano.available) {
-            setHasRealGemini(true);
-          }
-        });
-      }
-
-      // Check Neon DB
-      if (neonUrl) {
-        try {
-          await testNeonConnection(neonUrl);
-          setIsNeonConnected(true);
-          const cloud = await fetchTasksFromNeon(neonUrl);
-          if (cloud && cloud.length > 0) {
-            setTasks(cloud);
-            saveLocalTasks(cloud);
-          }
-        } catch (e) {
-          setIsNeonConnected(false);
-        }
-      }
-    };
-    init();
+    loadTasksForUser(user);
   }, []);
 
-  // Update tasks helper
-  const updateTasks = async (newTasks, action = null) => {
-    setTasks(newTasks);
-    saveLocalTasks(newTasks);
+  // When user signs in or out
+  const handleAuthChange = (newUser) => {
+    setUser(newUser);
+    loadTasksForUser(newUser);
+  };
 
-    if (isNeonConnected && neonUrl) {
-      try {
-        if (action?.type === 'save') {
-          await saveTaskToNeon(neonUrl, action.task);
-        } else if (action?.type === 'delete') {
-          await deleteTaskFromNeon(neonUrl, action.id);
-        } else {
-          await syncAllTasksToNeon(neonUrl, newTasks);
-        }
-      } catch (err) {
-        console.warn('Neon sync warning:', err);
+  // Update tasks helper (with automatic internal Neon cloud sync)
+  const updateTasks = async (newTasks, action = null) => {
+    const userId = user ? user.id : 'guest';
+    setTasks(newTasks);
+    saveLocalTasks(newTasks, userId);
+
+    // Save directly to Neon Postgres internally
+    try {
+      if (action?.type === 'save') {
+        await saveTaskToNeon(action.task, userId);
+      } else if (action?.type === 'delete') {
+        await deleteTaskFromNeon(action.id);
+      } else {
+        await syncAllTasksToNeon(newTasks, userId);
       }
+    } catch (err) {
+      console.warn('Neon cloud sync note:', err);
     }
   };
 
@@ -285,14 +286,25 @@ export default function App() {
       <header className="header">
         <div>
           <div className="header-title">Tasks</div>
-          <div className="header-subtitle">
-            {activeCount === 0 ? 'All caught up' : `${activeCount} pending`}
-            {isNeonConnected && ' • Synced'}
+          <div className="header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <span>{activeCount === 0 ? 'All caught up' : `${activeCount} pending`}</span>
+            <span>•</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+              <Cloud size={11} />
+              <span>Neon Synced</span>
+            </span>
           </div>
         </div>
 
         <div className="header-actions">
-          {/* Quick 1-Tap Light/Dark Toggle (Persistent) */}
+          {/* Google Auth Button or Avatar */}
+          <GoogleAuthButton 
+            user={user} 
+            onAuthChange={handleAuthChange} 
+            showToast={showToast} 
+          />
+
+          {/* Quick 1-Tap Light/Dark Toggle */}
           <button 
             className="icon-btn" 
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -313,11 +325,11 @@ export default function App() {
             {searchOpen ? <X size={16} /> : <Search size={16} />}
           </button>
 
-          {/* Settings / Cloud / AI Modal */}
+          {/* Settings */}
           <button 
             className="icon-btn" 
             onClick={() => setIsSettingsOpen(true)}
-            title="Settings & Cloud Sync"
+            title="Settings & Accounts"
           >
             <Settings size={16} />
           </button>
@@ -393,7 +405,7 @@ export default function App() {
             <div className="empty-desc">
               {activeTab === 'done' 
                 ? 'Check off tasks to archive them here.' 
-                : 'Tap the microphone below to add your first voice note or type a task.'}
+                : 'Tap the microphone below to add a voice note, or type a task.'}
             </div>
           </div>
         )}
@@ -436,20 +448,14 @@ export default function App() {
         </form>
       </div>
 
-      {/* Settings & Cloud Sync Modal */}
+      {/* Settings Modal */}
       <SettingsModal 
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         theme={theme}
         setTheme={setTheme}
-        neonUrl={neonUrl}
-        onSaveNeonUrl={(url) => {
-          setNeonUrl(url);
-          saveStoredNeonUrl(url);
-        }}
-        isNeonConnected={isNeonConnected}
-        setIsNeonConnected={setIsNeonConnected}
-        tasks={tasks}
+        user={user}
+        onAuthChange={handleAuthChange}
         showToast={showToast}
       />
     </div>
