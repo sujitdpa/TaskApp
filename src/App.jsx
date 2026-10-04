@@ -1,13 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import Navbar from './components/Navbar';
-import TaskModal from './components/TaskModal';
-import NeonModal from './components/NeonModal';
-import AIModal from './components/AIModal';
-import AICopilotDrawer from './components/AICopilotDrawer';
-import ListView from './components/views/ListView';
-import KanbanView from './components/views/KanbanView';
-import MatrixView from './components/views/MatrixView';
-import AnalyticsView from './components/views/AnalyticsView';
+import React, { useState, useEffect, useRef } from 'react';
+import TaskItem from './components/TaskItem';
+import VoiceBanner from './components/VoiceBanner';
+import SettingsModal from './components/SettingsModal';
 
 import { 
   getStoredNeonUrl, 
@@ -15,532 +9,415 @@ import {
   loadLocalTasks, 
   saveLocalTasks, 
   testNeonConnection, 
-  initNeonSchema, 
   fetchTasksFromNeon, 
   saveTaskToNeon, 
   deleteTaskFromNeon, 
   syncAllTasksToNeon 
 } from './services/neonService';
 
-import { 
-  parseNaturalLanguageTask, 
-  decomposeTaskWithAI 
-} from './services/geminiService';
+import { processVoiceNote } from './services/geminiService';
+import { createSpeechRecognizer, isSpeechRecognitionSupported } from './services/voiceService';
 
 import { 
-  Search, 
-  Sparkles, 
+  Mic, 
+  MicOff, 
   Plus, 
-  Filter, 
-  MessageSquare, 
-  Check, 
-  AlertCircle, 
-  Info, 
-  Database,
-  ArrowRight
+  Search, 
+  Settings, 
+  CheckCircle2, 
+  X, 
+  Cloud, 
+  ArrowUp 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 export default function App() {
   const [tasks, setTasks] = useState([]);
+  const [activeTab, setActiveTab] = useState('all'); // 'today' | 'all' | 'done'
+  const [theme, setTheme] = useState('dark');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Input & Voice state
+  const [inputText, setInputText] = useState('');
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const recognizerRef = useRef(null);
+
+  // Settings & Neon
   const [neonUrl, setNeonUrl] = useState(getStoredNeonUrl());
   const [isNeonConnected, setIsNeonConnected] = useState(false);
-  const [activeView, setActiveView] = useState('list');
-  const [theme, setTheme] = useState('dark');
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedPriority, setSelectedPriority] = useState('all');
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  // Simple Toast
+  const [toast, setToast] = useState('');
 
-  // Quick Capture Input
-  const [quickInput, setQuickInput] = useState('');
-
-  // Modals & Drawers
-  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState(null);
-  const [isNeonModalOpen, setIsNeonModalOpen] = useState(false);
-  const [isAIModalOpen, setIsAIModalOpen] = useState(false);
-  const [isCopilotOpen, setIsCopilotOpen] = useState(false);
-
-  // Toasts
-  const [toasts, setToasts] = useState([]);
-
-  const showToast = (message, type = 'info') => {
-    const id = Date.now();
-    setToasts(prev => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, 4000);
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3000);
   };
 
-  // Initial load
+  // Sync theme
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  // Initial load
   useEffect(() => {
-    const initApp = async () => {
-      // First load local tasks
+    const init = async () => {
       const local = loadLocalTasks();
       setTasks(local);
 
-      // If Neon URL stored, test and load from Neon
       if (neonUrl) {
         try {
           await testNeonConnection(neonUrl);
           setIsNeonConnected(true);
-          const neonData = await fetchTasksFromNeon(neonUrl);
-          if (neonData && neonData.length > 0) {
-            setTasks(neonData);
-            saveLocalTasks(neonData);
+          const cloud = await fetchTasksFromNeon(neonUrl);
+          if (cloud && cloud.length > 0) {
+            setTasks(cloud);
+            saveLocalTasks(cloud);
           }
-          showToast('Connected to Neon Postgres serverless cloud.', 'neon');
         } catch (e) {
-          console.warn('Neon connection on startup failed:', e);
           setIsNeonConnected(false);
         }
       }
     };
-    initApp();
+    init();
   }, []);
 
-  // Save tasks helper with Neon sync
-  const updateTasksStateAndDB = async (newTasks, singleTaskAction = null) => {
+  // Update tasks helper
+  const updateTasks = async (newTasks, action = null) => {
     setTasks(newTasks);
     saveLocalTasks(newTasks);
 
     if (isNeonConnected && neonUrl) {
       try {
-        if (singleTaskAction) {
-          if (singleTaskAction.type === 'save') {
-            await saveTaskToNeon(neonUrl, singleTaskAction.task);
-          } else if (singleTaskAction.type === 'delete') {
-            await deleteTaskFromNeon(neonUrl, singleTaskAction.id);
-          }
+        if (action?.type === 'save') {
+          await saveTaskToNeon(neonUrl, action.task);
+        } else if (action?.type === 'delete') {
+          await deleteTaskFromNeon(neonUrl, action.id);
         } else {
           await syncAllTasksToNeon(neonUrl, newTasks);
         }
       } catch (err) {
-        console.error('Neon DB sync error:', err);
-        showToast('Local change saved. Neon sync failed: ' + err.message, 'error');
+        console.warn('Neon sync warning:', err);
       }
     }
   };
 
-  // Task Actions
-  const handleSaveTask = async (task) => {
-    const exists = tasks.some(t => t.id === task.id);
-    let updated;
-    if (exists) {
-      updated = tasks.map(t => t.id === task.id ? task : t);
-    } else {
-      updated = [task, ...tasks];
-    }
-    await updateTasksStateAndDB(updated, { type: 'save', task });
-    showToast(exists ? 'Task updated' : 'Task created', 'success');
-  };
+  // Add Task
+  const handleAddTask = async (textToAdd, explicitDueDate = '') => {
+    const raw = (textToAdd || inputText).trim();
+    if (!raw) return;
 
-  const handleDeleteTask = async (taskId) => {
-    const updated = tasks.filter(t => t.id !== taskId);
-    await updateTasksStateAndDB(updated, { type: 'delete', id: taskId });
-    showToast('Task removed', 'info');
-  };
-
-  const handleToggleComplete = async (taskId) => {
-    const task = tasks.find(t => t.id === taskId);
-    if (!task) return;
-    const isNowDone = task.status !== 'completed';
-    const updatedTask = {
-      ...task,
-      status: isNowDone ? 'completed' : 'todo',
-      completedAt: isNowDone ? new Date().toISOString() : null,
-      updatedAt: new Date().toISOString()
-    };
-    const updated = tasks.map(t => t.id === taskId ? updatedTask : t);
-    await updateTasksStateAndDB(updated, { type: 'save', task: updatedTask });
-  };
-
-  const handleUpdateStatus = async (taskId, newStatus) => {
-    const task = tasks.find(t => t.id === taskId);
-    if (!task) return;
-    const updatedTask = {
-      ...task,
-      status: newStatus,
-      completedAt: newStatus === 'completed' ? new Date().toISOString() : null,
-      updatedAt: new Date().toISOString()
-    };
-    const updated = tasks.map(t => t.id === taskId ? updatedTask : t);
-    await updateTasksStateAndDB(updated, { type: 'save', task: updatedTask });
-  };
-
-  const handleToggleSubtask = async (taskId, subtaskId) => {
-    const task = tasks.find(t => t.id === taskId);
-    if (!task) return;
-    const updatedSubtasks = (task.subtasks || []).map(s => 
-      s.id === subtaskId ? { ...s, completed: !s.completed } : s
-    );
-    const updatedTask = {
-      ...task,
-      subtasks: updatedSubtasks,
-      updatedAt: new Date().toISOString()
-    };
-    const updated = tasks.map(t => t.id === taskId ? updatedTask : t);
-    await updateTasksStateAndDB(updated, { type: 'save', task: updatedTask });
-  };
-
-  const handleDecomposeAI = async (task) => {
-    const generated = await decomposeTaskWithAI(task);
-    const updatedTask = {
-      ...task,
-      subtasks: [...(task.subtasks || []), ...generated],
-      updatedAt: new Date().toISOString()
-    };
-    const updated = tasks.map(t => t.id === task.id ? updatedTask : t);
-    await updateTasksStateAndDB(updated, { type: 'save', task: updatedTask });
-    showToast(`AI broke "${task.title.slice(0, 24)}..." into ${generated.length} actionable steps!`, 'ai');
-  };
-
-  // Quick Natural Language Add
-  const handleQuickAddSubmit = async (e) => {
-    e.preventDefault();
-    if (!quickInput.trim()) return;
-
-    // Use Gemini NL task parser
-    const parsed = parseNaturalLanguageTask(quickInput);
+    // Process natural language voice/text
+    const processed = processVoiceNote(raw);
 
     const newTask = {
       id: `task-${Date.now()}`,
-      title: parsed.title,
-      description: '',
-      status: 'todo',
-      priority: parsed.priority,
-      category: parsed.category,
-      dueDate: parsed.dueDate || new Date(Date.now() + 86400000).toISOString().split('T')[0],
-      estimatedMinutes: parsed.estimatedMinutes || 30,
-      subtasks: [],
-      aiInsights: {
-        suggestedPriority: parsed.priority,
-        reasoning: 'Extracted from natural language syntax'
-      },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      title: processed.title,
+      note: processed.note,
+      completed: false,
+      dueDate: explicitDueDate || processed.dueDate || (activeTab === 'today' ? new Date().toISOString().split('T')[0] : ''),
+      steps: [],
+      createdAt: new Date().toISOString()
     };
 
     const updated = [newTask, ...tasks];
-    await updateTasksStateAndDB(updated, { type: 'save', task: newTask });
-    setQuickInput('');
-    showToast(`Created: "${newTask.title}" [${newTask.priority.toUpperCase()}]`, 'success');
+    await updateTasks(updated, { type: 'save', task: newTask });
+    setInputText('');
+    setVoiceTranscript('');
+    setIsRecordingVoice(false);
+    showToast('Task added');
   };
 
-  // Neon Modal callbacks
-  const handleSaveNeonUrl = (url) => {
-    setNeonUrl(url);
-    saveStoredNeonUrl(url);
+  // Toggle Complete
+  const handleToggleComplete = async (taskId) => {
+    const target = tasks.find(t => t.id === taskId);
+    if (!target) return;
+    const isNowDone = !target.completed;
+    const updatedTask = {
+      ...target,
+      completed: isNowDone,
+      completedAt: isNowDone ? new Date().toISOString() : null
+    };
+    const updated = tasks.map(t => t.id === taskId ? updatedTask : t);
+    await updateTasks(updated, { type: 'save', task: updatedTask });
   };
 
-  const handleSyncLocalToNeon = async (url) => {
-    await syncAllTasksToNeon(url, tasks);
-    setIsNeonConnected(true);
-    handleSaveNeonUrl(url);
+  // Delete Task
+  const handleDeleteTask = async (taskId) => {
+    const updated = tasks.filter(t => t.id !== taskId);
+    await updateTasks(updated, { type: 'delete', id: taskId });
+    showToast('Task deleted');
   };
 
-  const handleFetchFromNeon = async (url) => {
-    const neonTasks = await fetchTasksFromNeon(url);
-    setTasks(neonTasks);
-    saveLocalTasks(neonTasks);
-    setIsNeonConnected(true);
-    handleSaveNeonUrl(url);
+  // Update Task (e.g. sub-steps)
+  const handleUpdateTask = async (updatedTask) => {
+    const updated = tasks.map(t => t.id === updatedTask.id ? updatedTask : t);
+    await updateTasks(updated, { type: 'save', task: updatedTask });
   };
 
-  // Filter tasks
+  // Voice Note Recording
+  const handleToggleVoice = () => {
+    if (isRecordingVoice) {
+      // Stop recording and add task
+      if (recognizerRef.current) {
+        recognizerRef.current.stop();
+      }
+      setIsRecordingVoice(false);
+      if (voiceTranscript.trim()) {
+        handleAddTask(voiceTranscript);
+      }
+      return;
+    }
+
+    if (!isSpeechRecognitionSupported()) {
+      alert("Voice speech recognition is not supported in this browser. Try Google Chrome or Safari.");
+      return;
+    }
+
+    setVoiceTranscript('');
+    setIsRecordingVoice(true);
+
+    const recognizer = createSpeechRecognizer({
+      onStart: () => {
+        setIsRecordingVoice(true);
+      },
+      onResult: (text) => {
+        setVoiceTranscript(text);
+        setInputText(text);
+      },
+      onEnd: () => {
+        setIsRecordingVoice(false);
+      },
+      onError: (err) => {
+        console.warn('Speech recognition error:', err);
+        setIsRecordingVoice(false);
+      }
+    });
+
+    if (recognizer) {
+      recognizerRef.current = recognizer;
+      try {
+        recognizer.start();
+      } catch (e) {
+        setIsRecordingVoice(false);
+      }
+    }
+  };
+
+  const handleStopVoiceAndAdd = () => {
+    if (recognizerRef.current) {
+      recognizerRef.current.stop();
+    }
+    setIsRecordingVoice(false);
+    if (voiceTranscript.trim() || inputText.trim()) {
+      handleAddTask(voiceTranscript || inputText);
+    }
+  };
+
+  const handleCancelVoice = () => {
+    if (recognizerRef.current) {
+      recognizerRef.current.stop();
+    }
+    setIsRecordingVoice(false);
+    setVoiceTranscript('');
+    setInputText('');
+  };
+
+  // Filter tasks based on tabs and search
+  const todayDate = new Date().toISOString().split('T')[0];
+
   const filteredTasks = tasks.filter(t => {
-    // Search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const matchTitle = (t.title || '').toLowerCase().includes(q);
-      const matchDesc = (t.description || '').toLowerCase().includes(q);
-      const matchCat = (t.category || '').toLowerCase().includes(q);
-      if (!matchTitle && !matchDesc && !matchCat) return false;
+      if (!t.title.toLowerCase().includes(q) && !(t.note || '').toLowerCase().includes(q)) {
+        return false;
+      }
     }
-    // Priority filter
-    if (selectedPriority !== 'all' && t.priority !== selectedPriority) {
-      return false;
+
+    if (activeTab === 'today') {
+      return !t.completed && (t.dueDate === todayDate || !t.dueDate);
     }
-    // Category filter
-    if (selectedCategory !== 'all' && t.category !== selectedCategory) {
-      return false;
+    if (activeTab === 'done') {
+      return t.completed;
     }
-    return true;
+    // 'all' tab
+    return !t.completed;
   });
 
-  // Extract categories for filter
-  const allCategories = Array.from(new Set(tasks.map(t => t.category || 'General')));
+  const activeCount = tasks.filter(t => !t.completed).length;
+  const todayCount = tasks.filter(t => !t.completed && (t.dueDate === todayDate || !t.dueDate)).length;
+  const doneCount = tasks.filter(t => t.completed).length;
 
   return (
-    <div className="app-container">
-      {/* Navigation */}
-      <Navbar 
-        activeView={activeView}
-        setActiveView={setActiveView}
-        isNeonConnected={isNeonConnected}
-        onOpenNeonModal={() => setIsNeonModalOpen(true)}
-        onOpenAIModal={() => setIsAIModalOpen(true)}
-        onOpenNewTaskModal={() => {
-          setEditingTask(null);
-          setIsTaskModalOpen(true);
-        }}
-        theme={theme}
-        setTheme={setTheme}
+    <div className="app-shell">
+      {/* Toast Notification */}
+      {toast && <div className="toast-msg">{toast}</div>}
+
+      {/* Header */}
+      <header className="header">
+        <div>
+          <div className="header-title">Tasks</div>
+          <div className="header-subtitle">
+            {activeCount === 0 ? 'All caught up' : `${activeCount} pending`}
+            {isNeonConnected && ' • Synced'}
+          </div>
+        </div>
+
+        <div className="header-actions">
+          {/* Search Toggle */}
+          <button 
+            className="icon-btn" 
+            onClick={() => {
+              setSearchOpen(!searchOpen);
+              if (searchOpen) setSearchQuery('');
+            }}
+            title="Search tasks"
+          >
+            {searchOpen ? <X size={16} /> : <Search size={16} />}
+          </button>
+
+          {/* Settings / Cloud Modal */}
+          <button 
+            className="icon-btn" 
+            onClick={() => setIsSettingsOpen(true)}
+            title="Settings & Cloud Sync"
+          >
+            <Settings size={16} />
+          </button>
+        </div>
+      </header>
+
+      {/* Search Input Bar (when opened) */}
+      {searchOpen && (
+        <div style={{ marginBottom: '1rem' }}>
+          <input 
+            className="modal-input"
+            type="text"
+            placeholder="Search your tasks..."
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            autoFocus
+          />
+        </div>
+      )}
+
+      {/* Navigation Tabs */}
+      <div className="tabs">
+        <button 
+          className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+          onClick={() => setActiveTab('all')}
+        >
+          <span>All</span>
+          <span className="tab-count">{activeCount}</span>
+        </button>
+
+        <button 
+          className={`tab-btn ${activeTab === 'today' ? 'active' : ''}`}
+          onClick={() => setActiveTab('today')}
+        >
+          <span>Today</span>
+          <span className="tab-count">{todayCount}</span>
+        </button>
+
+        <button 
+          className={`tab-btn ${activeTab === 'done' ? 'active' : ''}`}
+          onClick={() => setActiveTab('done')}
+        >
+          <span>Done</span>
+          <span className="tab-count">{doneCount}</span>
+        </button>
+      </div>
+
+      {/* Voice Recognition Active Banner */}
+      <VoiceBanner 
+        isListening={isRecordingVoice}
+        transcript={voiceTranscript}
+        onStop={handleStopVoiceAndAdd}
+        onCancel={handleCancelVoice}
       />
 
-      <main className="main-content">
-        {/* Hero & Quick Capture Section */}
-        <section className="hero-section">
-          <div className="hero-header">
-            <div className="hero-title-group">
-              <h1>Flow State Productivity</h1>
-              <div className="hero-subtitle">
-                <span>Minimalist Task System</span>
-                <span>•</span>
-                <span className="hero-badge-pill">
-                  <Database size={12} color="var(--neon-brand)" />
-                  {isNeonConnected ? 'Neon Serverless Cloud' : 'Local Offline Mode'}
-                </span>
-                <span className="hero-badge-pill" style={{ color: '#c084fc', borderColor: 'rgba(192, 132, 252, 0.3)' }}>
-                  <Sparkles size={12} />
-                  Gemini LLM (Free Direct)
-                </span>
-              </div>
+      {/* Task List */}
+      <main className="task-list">
+        {filteredTasks.map(task => (
+          <TaskItem 
+            key={task.id}
+            task={task}
+            onToggleComplete={handleToggleComplete}
+            onDelete={handleDeleteTask}
+            onUpdateTask={handleUpdateTask}
+          />
+        ))}
+
+        {filteredTasks.length === 0 && (
+          <div className="empty-state">
+            <div className="empty-title">
+              {activeTab === 'done' ? 'No completed tasks yet' : 'No tasks here'}
             </div>
-
-            <div style={{ display: 'flex', gap: '0.75rem' }}>
-              <button 
-                id="btn-open-matrix"
-                className="btn-secondary" 
-                onClick={() => setActiveView(activeView === 'matrix' ? 'list' : 'matrix')}
-              >
-                {activeView === 'matrix' ? 'Switch to List' : 'Eisenhower Matrix'}
-              </button>
-
-              <button 
-                id="btn-hero-new-task"
-                className="btn-primary"
-                onClick={() => {
-                  setEditingTask(null);
-                  setIsTaskModalOpen(true);
-                }}
-              >
-                <Plus size={16} strokeWidth={2.5} />
-                <span>Add Task</span>
-              </button>
+            <div className="empty-desc">
+              {activeTab === 'done' 
+                ? 'Check off tasks to archive them here.' 
+                : 'Tap the microphone below to add your first voice note or type a task.'}
             </div>
           </div>
-
-          {/* Natural Language Quick Input Bar */}
-          <form onSubmit={handleQuickAddSubmit} className="quick-input-card">
-            <div className="quick-input-icon">
-              <Sparkles size={18} />
-            </div>
-            <input 
-              id="quick-capture-input"
-              className="quick-input-field"
-              type="text"
-              placeholder="Quick-Add with AI: 'Deploy v2 release urgent by Friday #devops ~45m'..."
-              value={quickInput}
-              onChange={e => setQuickInput(e.target.value)}
-            />
-            <div className="quick-input-hints">
-              <span className="kbd-shortcut">Enter ↵</span>
-            </div>
-            <button 
-              id="btn-quick-add-submit"
-              type="submit" 
-              className="btn-primary" 
-              style={{ padding: '0.5rem 0.9rem', fontSize: '0.82rem' }}
-              disabled={!quickInput.trim()}
-            >
-              <span>Capture</span>
-              <ArrowRight size={14} />
-            </button>
-          </form>
-        </section>
-
-        {/* Search & Filters Toolbar (in List & Kanban views) */}
-        {(activeView === 'list' || activeView === 'kanban') && (
-          <div className="toolbar">
-            <div className="search-box">
-              <Search size={15} color="var(--text-muted)" />
-              <input 
-                id="search-tasks-input"
-                type="text" 
-                placeholder="Search tasks, notes, tags..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-              />
-            </div>
-
-            <div className="filter-group">
-              {/* Priority Filters */}
-              {['all', 'urgent', 'high', 'medium', 'low'].map(p => (
-                <button 
-                  key={p}
-                  className={`filter-chip ${selectedPriority === p ? 'active' : ''}`}
-                  onClick={() => setSelectedPriority(p)}
-                >
-                  {p.charAt(0).toUpperCase() + p.slice(1)}
-                </button>
-              ))}
-
-              {/* Category Filter */}
-              {allCategories.length > 1 && (
-                <select 
-                  id="category-filter-select"
-                  className="form-select"
-                  value={selectedCategory}
-                  onChange={e => setSelectedCategory(e.target.value)}
-                  style={{ padding: '0.3rem 0.7rem', fontSize: '0.8rem' }}
-                >
-                  <option value="all">All Categories</option>
-                  {allCategories.map(c => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Active View Renderer */}
-        {activeView === 'list' && (
-          <ListView 
-            tasks={filteredTasks}
-            onToggleComplete={handleToggleComplete}
-            onDelete={handleDeleteTask}
-            onEdit={task => {
-              setEditingTask(task);
-              setIsTaskModalOpen(true);
-            }}
-            onDecomposeAI={handleDecomposeAI}
-            onToggleSubtask={handleToggleSubtask}
-            onOpenNewTaskModal={() => {
-              setEditingTask(null);
-              setIsTaskModalOpen(true);
-            }}
-          />
-        )}
-
-        {activeView === 'kanban' && (
-          <KanbanView 
-            tasks={filteredTasks}
-            onToggleComplete={handleToggleComplete}
-            onDelete={handleDeleteTask}
-            onEdit={task => {
-              setEditingTask(task);
-              setIsTaskModalOpen(true);
-            }}
-            onDecomposeAI={handleDecomposeAI}
-            onToggleSubtask={handleToggleSubtask}
-            onUpdateStatus={handleUpdateStatus}
-            onOpenNewTaskModal={() => {
-              setEditingTask(null);
-              setIsTaskModalOpen(true);
-            }}
-          />
-        )}
-
-        {activeView === 'matrix' && (
-          <MatrixView 
-            tasks={tasks}
-            onToggleComplete={handleToggleComplete}
-            onDelete={handleDeleteTask}
-            onEdit={task => {
-              setEditingTask(task);
-              setIsTaskModalOpen(true);
-            }}
-            onDecomposeAI={handleDecomposeAI}
-            onToggleSubtask={handleToggleSubtask}
-          />
-        )}
-
-        {activeView === 'analytics' && (
-          <AnalyticsView 
-            tasks={tasks}
-            isNeonConnected={isNeonConnected}
-            onOpenNeonModal={() => setIsNeonModalOpen(true)}
-            onOpenAIModal={() => setIsAIModalOpen(true)}
-          />
         )}
       </main>
 
-      {/* Floating AI Copilot Trigger */}
-      <button 
-        id="btn-floating-copilot"
-        className="copilot-floating-btn"
-        onClick={() => setIsCopilotOpen(true)}
-        title="Open Gemini AI Productivity Copilot"
-      >
-        <Sparkles size={18} />
-        <span>Gemini Copilot</span>
-      </button>
+      {/* Sticky Bottom Capture Bar */}
+      <div className="bottom-bar">
+        <form 
+          className="bottom-container" 
+          onSubmit={(e) => { e.preventDefault(); handleAddTask(); }}
+        >
+          {/* Prominent Voice Note Microphone Button */}
+          <button 
+            type="button"
+            className={`voice-btn ${isRecordingVoice ? 'recording' : ''}`}
+            onClick={handleToggleVoice}
+            title={isRecordingVoice ? 'Tap to finish voice note' : 'Tap to speak a voice note'}
+          >
+            {isRecordingVoice ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
 
-      {/* AI Copilot Drawer */}
-      <AICopilotDrawer 
-        isOpen={isCopilotOpen}
-        onClose={() => setIsCopilotOpen(false)}
-        tasks={tasks}
-        onOpenNeonModal={() => setIsNeonModalOpen(true)}
-        onOpenNewTaskModal={() => {
-          setIsCopilotOpen(false);
-          setEditingTask(null);
-          setIsTaskModalOpen(true);
-        }}
-      />
+          {/* Quick-Add Text Input */}
+          <input 
+            className="bottom-input"
+            type="text"
+            placeholder={isRecordingVoice ? 'Listening to voice...' : 'Type or tap mic to speak...'}
+            value={inputText}
+            onChange={e => setInputText(e.target.value)}
+          />
 
-      {/* Task Edit/Create Modal */}
-      <TaskModal 
-        isOpen={isTaskModalOpen}
-        onClose={() => {
-          setIsTaskModalOpen(false);
-          setEditingTask(null);
-        }}
-        onSave={handleSaveTask}
-        editingTask={editingTask}
-      />
+          {/* Submit / Add Button */}
+          <button 
+            type="submit" 
+            className="submit-btn"
+            disabled={!inputText.trim() && !isRecordingVoice}
+            title="Add task"
+          >
+            <ArrowUp size={18} strokeWidth={2.5} />
+          </button>
+        </form>
+      </div>
 
-      {/* Neon Postgres Connection Modal */}
-      <NeonModal 
-        isOpen={isNeonModalOpen}
-        onClose={() => setIsNeonModalOpen(false)}
+      {/* Settings & Cloud Sync Modal */}
+      <SettingsModal 
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        theme={theme}
+        setTheme={setTheme}
         neonUrl={neonUrl}
-        onSaveNeonUrl={handleSaveNeonUrl}
-        onSyncLocalToNeon={handleSyncLocalToNeon}
-        onFetchFromNeon={handleFetchFromNeon}
+        onSaveNeonUrl={(url) => {
+          setNeonUrl(url);
+          saveStoredNeonUrl(url);
+        }}
         isNeonConnected={isNeonConnected}
         setIsNeonConnected={setIsNeonConnected}
+        tasks={tasks}
         showToast={showToast}
       />
-
-      {/* Gemini AI Details Modal */}
-      <AIModal 
-        isOpen={isAIModalOpen}
-        onClose={() => setIsAIModalOpen(false)}
-        showToast={showToast}
-      />
-
-      {/* Toast Notifications */}
-      <div className="toast-container">
-        {toasts.map(toast => (
-          <div key={toast.id} className={`toast ${toast.type}`}>
-            {toast.type === 'success' && <Check size={16} color="var(--status-completed)" />}
-            {toast.type === 'error' && <AlertCircle size={16} color="var(--priority-urgent)" />}
-            {toast.type === 'neon' && <Database size={16} color="var(--neon-brand)" />}
-            {toast.type === 'ai' && <Sparkles size={16} color="#c084fc" />}
-            {toast.type === 'info' && <Info size={16} color="var(--accent-primary)" />}
-            <span>{toast.message}</span>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
