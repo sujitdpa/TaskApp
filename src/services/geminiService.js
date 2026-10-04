@@ -56,7 +56,7 @@ export async function detectGeminiNano() {
 export async function generateFreeLLM(prompt) {
   // 1. Try Google Chrome Built-in Gemini Nano (On-Device, Zero API Key)
   try {
-    const aiObj = (typeof ai !== 'undefined' ? ai : null) || window.ai;
+    const aiObj = (typeof ai !== 'undefined' ? ai : null) || (typeof window !== 'undefined' ? window.ai : null);
     if (aiObj?.languageModel) {
       const session = await aiObj.languageModel.create({
         systemPrompt: 'You are a minimalist, practical task assistant. Respond with concise, actionable bullet points.'

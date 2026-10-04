@@ -1,7 +1,7 @@
 import { neon } from '@neondatabase/serverless';
 
 export const INTERNAL_NEON_URL =
-  import.meta.env.VITE_NEON_DATABASE_URL ||
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_NEON_DATABASE_URL) ||
   'postgresql://neondb_owner:npg_nHlWA34zthqi@ep-silent-wind-b8g41y54-pooler.c-14.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require';
 
 // Direct database client fallback

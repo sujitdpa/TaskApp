@@ -16,6 +16,8 @@ import { getCurrentUser, initializeGoogleAuth } from './services/authService';
 import { processVoiceNote } from './services/geminiService';
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from './services/voiceService';
 
+import CareerPlannerView from './components/CareerPlannerView';
+
 import { 
   Mic, 
   MicOff, 
@@ -26,12 +28,17 @@ import {
   ArrowUp,
   X,
   Database,
-  Loader2
+  Loader2,
+  CheckSquare,
+  Compass
 } from 'lucide-react';
 
 export default function App() {
   // Google Authenticated User
   const [user, setUser] = useState(() => getCurrentUser());
+
+  // View Mode: 'tasks' (Daily ToDo) | 'career' (Career Projection & Roadmap Planner)
+  const [viewMode, setViewMode] = useState('tasks');
 
   const [tasks, setTasks] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -284,14 +291,29 @@ export default function App() {
       {/* Header */}
       <header className="header">
         <div>
-          <div className="header-title">Tasks</div>
+          <div className="header-title">
+            {viewMode === 'tasks' ? 'Tasks' : 'Career Planner'}
+          </div>
           <div className="header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <span>{isLoading ? 'Loading from Neon...' : (activeCount === 0 ? 'All caught up' : `${activeCount} pending`)}</span>
-            <span>•</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981', fontWeight: 600 }}>
-              <Database size={11} />
-              <span>Neon Database</span>
-            </span>
+            {viewMode === 'tasks' ? (
+              <>
+                <span>{isLoading ? 'Loading from Neon...' : (activeCount === 0 ? 'All caught up' : `${activeCount} pending`)}</span>
+                <span>•</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981', fontWeight: 600 }}>
+                  <Database size={11} />
+                  <span>Neon Database</span>
+                </span>
+              </>
+            ) : (
+              <>
+                <span>Career Trajectory & Roadmaps</span>
+                <span>•</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981', fontWeight: 600 }}>
+                  <Database size={11} />
+                  <span>Neon Sync Active</span>
+                </span>
+              </>
+            )}
           </div>
         </div>
 
@@ -312,17 +334,19 @@ export default function App() {
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
 
-          {/* Search Toggle */}
-          <button 
-            className="icon-btn" 
-            onClick={() => {
-              setSearchOpen(!searchOpen);
-              if (searchOpen) setSearchQuery('');
-            }}
-            title="Search tasks"
-          >
-            {searchOpen ? <X size={16} /> : <Search size={16} />}
-          </button>
+          {/* Search Toggle (in tasks mode) */}
+          {viewMode === 'tasks' && (
+            <button 
+              className="icon-btn" 
+              onClick={() => {
+                setSearchOpen(!searchOpen);
+                if (searchOpen) setSearchQuery('');
+              }}
+              title="Search tasks"
+            >
+              {searchOpen ? <X size={16} /> : <Search size={16} />}
+            </button>
+          )}
 
           {/* Settings */}
           <button 
@@ -335,124 +359,165 @@ export default function App() {
         </div>
       </header>
 
-      {/* Search Input Bar (when opened) */}
-      {searchOpen && (
-        <div style={{ marginBottom: '1rem' }}>
-          <input 
-            className="modal-input"
-            type="text"
-            placeholder="Search your tasks in Neon..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            autoFocus
-          />
-        </div>
+      {/* Top Segmented Mode Switcher */}
+      <div className="header-mode-nav">
+        <button 
+          className={`header-mode-btn ${viewMode === 'tasks' ? 'active' : ''}`}
+          onClick={() => setViewMode('tasks')}
+        >
+          <CheckSquare size={15} />
+          <span>Tasks</span>
+          <span className="header-mode-count">{activeCount}</span>
+        </button>
+
+        <button 
+          className={`header-mode-btn ${viewMode === 'career' ? 'active' : ''}`}
+          onClick={() => setViewMode('career')}
+        >
+          <Compass size={15} />
+          <span>Career Planner</span>
+          <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: 'var(--radius-full)', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', fontWeight: 700 }}>AI</span>
+        </button>
+      </div>
+
+      {/* VIEW 1: CAREER PLANNER */}
+      {viewMode === 'career' && (
+        <CareerPlannerView
+          user={user}
+          showToast={showToast}
+          onSwitchToTasks={() => {
+            setViewMode('tasks');
+            loadTasksFromNeon(user);
+          }}
+          onRoadmapSaved={() => {
+            loadTasksFromNeon(user);
+          }}
+        />
       )}
 
-      {/* Navigation Tabs */}
-      <div className="tabs">
-        <button 
-          className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
-          onClick={() => setActiveTab('all')}
-        >
-          <span>All</span>
-          <span className="tab-count">{activeCount}</span>
-        </button>
-
-        <button 
-          className={`tab-btn ${activeTab === 'today' ? 'active' : ''}`}
-          onClick={() => setActiveTab('today')}
-        >
-          <span>Today</span>
-          <span className="tab-count">{todayCount}</span>
-        </button>
-
-        <button 
-          className={`tab-btn ${activeTab === 'done' ? 'active' : ''}`}
-          onClick={() => setActiveTab('done')}
-        >
-          <span>Done</span>
-          <span className="tab-count">{doneCount}</span>
-        </button>
-      </div>
-
-      {/* Voice Recognition Active Banner */}
-      <VoiceBanner 
-        isListening={isRecordingVoice}
-        transcript={voiceTranscript}
-        onStop={handleStopVoiceAndAdd}
-        onCancel={handleCancelVoice}
-      />
-
-      {/* Task List (Direct from Neon Postgres) */}
-      <main className="task-list">
-        {isLoading ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', gap: '0.6rem', color: 'var(--text-muted)' }}>
-            <Loader2 size={24} className="animate-spin" color="var(--text)" />
-            <span style={{ fontSize: '0.85rem' }}>Loading from Neon Postgres...</span>
-          </div>
-        ) : (
-          filteredTasks.map(task => (
-            <TaskItem 
-              key={task.id}
-              task={task}
-              onToggleComplete={handleToggleComplete}
-              onDelete={handleDeleteTask}
-              onUpdateTask={handleUpdateTask}
-            />
-          ))
-        )}
-
-        {!isLoading && filteredTasks.length === 0 && (
-          <div className="empty-state">
-            <div className="empty-title">
-              {activeTab === 'done' ? 'No completed tasks yet' : 'No tasks in database'}
+      {/* VIEW 2: DAILY TASKS */}
+      {viewMode === 'tasks' && (
+        <>
+          {/* Search Input Bar (when opened) */}
+          {searchOpen && (
+            <div style={{ marginBottom: '1rem' }}>
+              <input 
+                className="modal-input"
+                type="text"
+                placeholder="Search your tasks in Neon..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                autoFocus
+              />
             </div>
-            <div className="empty-desc">
-              {activeTab === 'done' 
-                ? 'Check off tasks to mark them complete in Neon.' 
-                : 'Tap the microphone below to add a voice note, or type a task to save directly to Neon Postgres.'}
-            </div>
+          )}
+
+          {/* Navigation Tabs */}
+          <div className="tabs">
+            <button 
+              className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+              onClick={() => setActiveTab('all')}
+            >
+              <span>All</span>
+              <span className="tab-count">{activeCount}</span>
+            </button>
+
+            <button 
+              className={`tab-btn ${activeTab === 'today' ? 'active' : ''}`}
+              onClick={() => setActiveTab('today')}
+            >
+              <span>Today</span>
+              <span className="tab-count">{todayCount}</span>
+            </button>
+
+            <button 
+              className={`tab-btn ${activeTab === 'done' ? 'active' : ''}`}
+              onClick={() => setActiveTab('done')}
+            >
+              <span>Done</span>
+              <span className="tab-count">{doneCount}</span>
+            </button>
           </div>
-        )}
-      </main>
 
-      {/* Sticky Bottom Capture Bar */}
-      <div className="bottom-bar">
-        <form 
-          className="bottom-container" 
-          onSubmit={(e) => { e.preventDefault(); handleAddTask(); }}
-        >
-          {/* Prominent Voice Note Microphone Button */}
-          <button 
-            type="button"
-            className={`voice-btn ${isRecordingVoice ? 'recording' : ''}`}
-            onClick={handleToggleVoice}
-            title={isRecordingVoice ? 'Tap to finish voice note' : 'Tap to speak a voice note'}
-          >
-            {isRecordingVoice ? <MicOff size={18} /> : <Mic size={18} />}
-          </button>
-
-          {/* Quick-Add Text Input */}
-          <input 
-            className="bottom-input"
-            type="text"
-            placeholder={isRecordingVoice ? 'Listening to voice...' : 'Type or tap mic to speak...'}
-            value={inputText}
-            onChange={e => setInputText(e.target.value)}
+          {/* Voice Recognition Active Banner */}
+          <VoiceBanner 
+            isListening={isRecordingVoice}
+            transcript={voiceTranscript}
+            onStop={handleStopVoiceAndAdd}
+            onCancel={handleCancelVoice}
           />
 
-          {/* Submit / Add Button */}
-          <button 
-            type="submit" 
-            className="submit-btn"
-            disabled={!inputText.trim() && !isRecordingVoice}
-            title="Add task directly to Neon"
-          >
-            <ArrowUp size={18} strokeWidth={2.5} />
-          </button>
-        </form>
-      </div>
+          {/* Task List (Direct from Neon Postgres) */}
+          <main className="task-list">
+            {isLoading ? (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', gap: '0.6rem', color: 'var(--text-muted)' }}>
+                <Loader2 size={24} className="animate-spin" color="var(--text)" />
+                <span style={{ fontSize: '0.85rem' }}>Loading from Neon Postgres...</span>
+              </div>
+            ) : (
+              filteredTasks.map(task => (
+                <TaskItem 
+                  key={task.id}
+                  task={task}
+                  onToggleComplete={handleToggleComplete}
+                  onDelete={handleDeleteTask}
+                  onUpdateTask={handleUpdateTask}
+                />
+              ))
+            )}
+
+            {!isLoading && filteredTasks.length === 0 && (
+              <div className="empty-state">
+                <div className="empty-title">
+                  {activeTab === 'done' ? 'No completed tasks yet' : 'No tasks in database'}
+                </div>
+                <div className="empty-desc">
+                  {activeTab === 'done' 
+                    ? 'Check off tasks to mark them complete in Neon.' 
+                    : 'Tap the microphone below to add a voice note, or type a task to save directly to Neon Postgres.'}
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* Sticky Bottom Capture Bar */}
+          <div className="bottom-bar">
+            <form 
+              className="bottom-container" 
+              onSubmit={(e) => { e.preventDefault(); handleAddTask(); }}
+            >
+              {/* Prominent Voice Note Microphone Button */}
+              <button 
+                type="button"
+                className={`voice-btn ${isRecordingVoice ? 'recording' : ''}`}
+                onClick={handleToggleVoice}
+                title={isRecordingVoice ? 'Tap to finish voice note' : 'Tap to speak a voice note'}
+              >
+                {isRecordingVoice ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+
+              {/* Quick-Add Text Input */}
+              <input 
+                className="bottom-input"
+                type="text"
+                placeholder={isRecordingVoice ? 'Listening to voice...' : 'Type or tap mic to speak...'}
+                value={inputText}
+                onChange={e => setInputText(e.target.value)}
+              />
+
+              {/* Submit / Add Button */}
+              <button 
+                type="submit" 
+                className="submit-btn"
+                disabled={!inputText.trim() && !isRecordingVoice}
+                title="Add task directly to Neon"
+              >
+                <ArrowUp size={18} strokeWidth={2.5} />
+              </button>
+            </form>
+          </div>
+        </>
+      )}
 
       {/* Settings Modal */}
       <SettingsModal 
