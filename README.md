@@ -1,41 +1,39 @@
-# AuraTask • Minimalist AI Task Management & Neon Postgres
+# AuraTask • Minimalist Multi-Vertical Workflow & Ideation Hub
 
-A minimalist, high-performance task management application featuring **Neon Serverless Postgres** cloud database persistence and **Gemini LLM free direct connectivity** with intelligent AI features—**without requiring any API keys**.
-
-![AuraTask Preview](https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=1200&auto=format&fit=crop)
+A minimalist, high-performance workflow and task ecosystem featuring **Neon Serverless Postgres** cloud persistence, **Gemini LLM free direct connectivity**, **QR scanning & code generation**, **voice canonicalization**, and an **ecosystem of shared responsibilities**.
 
 ---
 
-## ✨ Highlights & Features
+## ✨ Highlights & Architecture
 
-### 1. Minimalist & Modern Glassmorphic Design
-- **Obsidian Dark Theme**: Deep obsidian background with subtle violet, cyan, and neon accents.
-- **Micro-Animations & Confetti**: Smooth state transitions, celebratory particle confetti on task completion, and interactive pulse badges.
-- **Multiple Views**:
-  - **List View**: Grouped active tasks, expandable subtask checklists, and collapsible completed archive.
-  - **Kanban Board**: Drag/advance cards across *To Do*, *In Progress*, *Review*, and *Completed* lanes.
-  - **Eisenhower Priority Matrix**: 4-quadrant urgency & importance grid (Do First, Schedule, Delegate, Eliminate).
-  - **AI Insights & Analytics**: Real-time velocity metrics, category distribution, and daily AI briefings.
-- **Natural Language Quick-Add**: Type e.g., `"Fix auth session timeout urgent by Friday #security ~45m"` to automatically parse Title, Priority, Due Date, Category, and Estimated Minutes.
+### 1. Multi-Vertical Workflow Architecture
+- **Flagship Vertical: Ideation Hub**: A 10-stage end-to-end innovation and venture pipeline:
+  1. **Idea Generation**: Ideas ingested via hands-free Voice, camera QR scanning, or quick submission.
+  2. **Ecosystem Upvoting**: Community members review and vote on promising ideas.
+  3. **AI Viability Analysis**: Gemini LLM analyzes top ideas for viability score (0-100), market TAM, competitive moats, and critical risks.
+  4. **Workflow Queue (Judges)**: Top 4-5 ideas are automatically routed to the Power User Judges queue for scoping and opportunity creation.
+  5. **Crowdsourced Funding Campaign**: Published to live public crowdfunding with interactive backer pledging ($50, $250, $1,000, custom) and funding progress bars.
+  6. **Think-Tank Group Refinement**: Top funded ideas are taken to the Think-Tank chamber for strategic pivot, persona definition, and technical breakthrough roadmapping.
+  7. **AI Prototyping (Gemini)**: Refined ideas are polished by Gemini into software architecture specs, tech stack blueprints, and MVP wireframes.
+  8. **Ecosystem Partner Presentation**: Prototypes are presented to ecosystem partners (Cloud, Payment, Industry alliances) for strategic endorsements and signed LOIs.
+  9. **VC Investment Rounds**: Final listed ideas are pitched to venture capitalists for Seed/Series A investment rounds ($1.5M Seed @ $7.5M valuation).
+  10. **Build Real Solutions**: Once funded, ideas graduate into real execution, automatically creating canonical tasks dispatched directly into the Neon database!
+- **Vertical 2: Daily Tasks**: Minimalist personal & team task management, with checklist steps, date tags, and instant QR sharing.
+- **Vertical 3: Career Planner**: AI career trajectory interview, multi-year prediction horizons, and 6-month milestone roadmaps.
 
-### 2. Neon Serverless Postgres Cloud Backend
-- **Direct HTTP Query Driver**: Uses `@neondatabase/serverless` to query Neon Postgres over HTTP with zero cold starts.
-- **Database Connection Center**:
-  - Input field for your Neon Postgres connection string (`postgresql://...`).
-  - **Test Connection**: Instant verification with live server timestamp and version.
-  - **Auto Schema Provisioning**: 1-click execution of `CREATE TABLE IF NOT EXISTS tasks (...)`.
-  - **Seamless Migration**: Sync local tasks into Neon Postgres with 1 click.
-  - **Offline-First Resilience**: Gracefully falls back to local storage if offline or disconnected, and auto-syncs when online.
+### 2. QR Scanning & Barcode Intelligence
+- **Camera QR Scanner**: Real-time camera viewfinder with laser scan line, automatic barcode detection (`jsqr` + `BarcodeDetector` API).
+- **QR Image Upload**: Drag-and-drop or select screenshots to decode QR codes in browser.
+- **QR Code Generator**: 1-click generation and PNG download for any task, idea, or delegate payload.
+- **Instant Ingestion**: Decodes canonical task payloads, ideas, and delegation triggers with one tap.
 
-### 3. Gemini LLM Free Direct Connectivity (No API Key Required)
-- **Chrome Built-in Gemini Nano**: Directly taps into Google's on-device AI via the W3C Prompt API (`window.ai.languageModel`). Runs 100% on-device, zero API key, zero network latency, and complete privacy.
-- **Aura Neural Semantic Synthesizer**: Built-in client-side NLP and semantic engine that works out of the box in every browser with zero configuration:
-  - **AI Task Decomposition**: Breaks complex tasks into 3–6 actionable, sequenced subtasks.
-  - **AI Task Polish**: Generates structured Objectives, Definition of Done, and Acceptance Criteria.
-  - **AI Copilot Drawer**: Interactive assistant answering "What should I focus on next?", generating daily standup summaries, or planning sprints.
-  - **Optional Custom API Key**: Support for Google AI Studio Gemini API keys if the user ever chooses to connect one, but strictly optional.
+### 3. Voice Instruction & Gemini Canonicalization
+- **Ambient Voice Capture**: Hands-free Web Speech API with audio pulse animation.
+- **Gemini Task Canonicalizer**: Automatically extracts canonical title, objective, suggested delegate, priority, category, and checklist steps.
+- **Shared Responsibilities Roster**: Delegates assigned across ecosystem roles (Idea Proposers, Lead Judges, Crowdfund Strategists, Think-Tank Leads, Rapid Prototypers, Partner Liaisons, VC Investors, Solution Builders).
 
----
+### 4. Neon Serverless Postgres Backend
+- Unified persistence for both canonical tasks (`tasks` table) and Ideation Hub ideas (`ideation_ideas` table) over serverless HTTP drivers with zero cold starts.
 
 ## 🚀 Quick Start
 

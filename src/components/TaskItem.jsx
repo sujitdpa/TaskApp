@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Trash2, Calendar, Sparkles, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
+import { Check, Trash2, Calendar, Sparkles, ChevronDown, ChevronUp, Loader2, QrCode } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { breakDownTask } from '../services/geminiService';
 
@@ -7,7 +7,9 @@ export default function TaskItem({
   task, 
   onToggleComplete, 
   onDelete, 
-  onUpdateTask 
+  onUpdateTask,
+  onOpenQR,
+  onOpenDelegate
 }) {
   const [expanded, setExpanded] = useState(false);
   const [isBreakingDown, setIsBreakingDown] = useState(false);
@@ -94,14 +96,34 @@ export default function TaskItem({
           )}
         </div>
 
-        {/* 1-Tap Delete */}
+        {/* Actions: QR Code & Delete */}
         <div className="task-actions" onClick={e => e.stopPropagation()}>
+          {onOpenQR && (
+            <button 
+              className="icon-btn-card" 
+              onClick={() => onOpenQR(task)}
+              title="View & share QR code for this task"
+            >
+              <QrCode size={14} />
+            </button>
+          )}
+
+          {onOpenDelegate && (
+            <button 
+              className="delegate-badge-xs" 
+              onClick={() => onOpenDelegate(task)}
+              title="Assign or view delegate"
+            >
+              <span>{task.delegate?.avatar || '⚡'}</span>
+            </button>
+          )}
+
           <button 
             className="delete-btn" 
             onClick={() => onDelete(task.id)}
             title="Delete task"
           >
-            <Trash2 size={15} />
+            <Trash2 size={14} />
           </button>
         </div>
       </div>

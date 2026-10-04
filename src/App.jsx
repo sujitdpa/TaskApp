@@ -9,6 +9,7 @@ import {
   saveTaskToNeon, 
   toggleTaskCompleteInNeon,
   deleteTaskFromNeon,
+  saveIdeaToNeon,
   testNeonConnection
 } from './services/neonService';
 
@@ -17,6 +18,11 @@ import { processVoiceNote } from './services/geminiService';
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from './services/voiceService';
 
 import CareerPlannerView from './components/CareerPlannerView';
+import IdeationHubView from './components/IdeationHubView';
+import QRScannerModal from './components/QRScannerModal';
+import QRGeneratorModal from './components/QRGeneratorModal';
+import DelegateModal from './components/DelegateModal';
+import VoiceCanonicalDrawer from './components/VoiceCanonicalDrawer';
 
 import { 
   Mic, 
@@ -25,24 +31,33 @@ import {
   Settings, 
   Sun, 
   Moon, 
-  ArrowUp,
-  X,
-  Database,
-  Loader2,
-  CheckSquare,
-  Compass
+  ArrowUp, 
+  X, 
+  Database, 
+  Loader2, 
+  CheckSquare, 
+  Compass,
+  Lightbulb,
+  QrCode,
+  Sparkles
 } from 'lucide-react';
 
 export default function App() {
   // Google Authenticated User
   const [user, setUser] = useState(() => getCurrentUser());
 
-  // View Mode: 'tasks' (Daily ToDo) | 'career' (Career Projection & Roadmap Planner)
-  const [viewMode, setViewMode] = useState('tasks');
+  // View Mode: 'tasks' | 'ideation' | 'career'
+  const [viewMode, setViewMode] = useState('ideation'); // Default to Ideation Hub flagship!
 
   const [tasks, setTasks] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('all'); // 'today' | 'all' | 'done'
+
+  // Modals for QR & Voice
+  const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
+  const [isVoiceDrawerOpen, setIsVoiceDrawerOpen] = useState(false);
+  const [taskForQR, setTaskForQR] = useState(null);
+  const [taskForDelegate, setTaskForDelegate] = useState(null);
 
   // Persistent Light & Dark Theme
   const [theme, setTheme] = useState(() => {
@@ -145,6 +160,44 @@ export default function App() {
       showToast('Failed to save to Neon database.');
       // Revert if database save failed
       setTasks(prev => prev.filter(t => t.id !== newTask.id));
+    }
+  };
+
+  // Ingest Canonical Task from QR Scanner or Voice Drawer
+  const handleIngestCanonicalTask = async (canonTask) => {
+    const userId = user ? user.id : 'guest';
+    const newTask = {
+      id: canonTask.id || `task-${Date.now()}`,
+      userId,
+      title: canonTask.title,
+      note: canonTask.note || '',
+      completed: false,
+      dueDate: canonTask.dueDate || '',
+      delegate: canonTask.delegate,
+      steps: canonTask.steps || [],
+      priority: canonTask.priority || 'medium',
+      createdAt: new Date().toISOString()
+    };
+
+    setTasks(prev => [newTask, ...prev]);
+    showToast('Canonical task saved to Neon Postgres');
+
+    try {
+      await saveTaskToNeon(newTask, userId);
+    } catch (err) {
+      showToast('Error saving canonical task to Neon');
+    }
+  };
+
+  // Ingest Idea from QR Scanner into Ideation Hub
+  const handleIngestIdea = async (idea) => {
+    const userId = user ? user.id : 'guest';
+    try {
+      await saveIdeaToNeon(idea, userId);
+      setViewMode('ideation');
+      showToast('Idea ingested into Ideation Hub in Neon Postgres!');
+    } catch (err) {
+      showToast('Error saving idea to Neon');
     }
   };
 
@@ -292,10 +345,19 @@ export default function App() {
       <header className="header">
         <div>
           <div className="header-title">
-            {viewMode === 'tasks' ? 'Tasks' : 'Career Planner'}
+            {viewMode === 'ideation' ? 'Ideation Hub' : (viewMode === 'tasks' ? 'Tasks' : 'Career Planner')}
           </div>
           <div className="header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            {viewMode === 'tasks' ? (
+            {viewMode === 'ideation' ? (
+              <>
+                <span>10-Stage Shared Ecosystem</span>
+                <span>•</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981', fontWeight: 600 }}>
+                  <Database size={11} />
+                  <span>Neon Database</span>
+                </span>
+              </>
+            ) : viewMode === 'tasks' ? (
               <>
                 <span>{isLoading ? 'Loading from Neon...' : (activeCount === 0 ? 'All caught up' : `${activeCount} pending`)}</span>
                 <span>•</span>
@@ -318,6 +380,24 @@ export default function App() {
         </div>
 
         <div className="header-actions">
+          {/* Quick QR Scanner Button */}
+          <button 
+            className="icon-btn" 
+            onClick={() => setIsQRScannerOpen(true)}
+            title="Scan QR Code / Instructions"
+          >
+            <QrCode size={16} />
+          </button>
+
+          {/* Quick Voice Ingest Drawer Button */}
+          <button 
+            className="icon-btn" 
+            onClick={() => setIsVoiceDrawerOpen(true)}
+            title="Voice Ingest & Canonicalize"
+          >
+            <Mic size={16} />
+          </button>
+
           {/* Google Auth Button or Avatar */}
           <GoogleAuthButton 
             user={user} 
@@ -359,8 +439,17 @@ export default function App() {
         </div>
       </header>
 
-      {/* Top Segmented Mode Switcher */}
+      {/* Top Segmented Mode Switcher (3 Verticals) */}
       <div className="header-mode-nav">
+        <button 
+          className={`header-mode-btn ${viewMode === 'ideation' ? 'active' : ''}`}
+          onClick={() => setViewMode('ideation')}
+        >
+          <Lightbulb size={15} />
+          <span>Ideation Hub</span>
+          <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: 'var(--radius-full)', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', fontWeight: 700 }}>10 Stages</span>
+        </button>
+
         <button 
           className={`header-mode-btn ${viewMode === 'tasks' ? 'active' : ''}`}
           onClick={() => setViewMode('tasks')}
@@ -380,7 +469,21 @@ export default function App() {
         </button>
       </div>
 
-      {/* VIEW 1: CAREER PLANNER */}
+      {/* VERTICAL 1: IDEATION HUB */}
+      {viewMode === 'ideation' && (
+        <IdeationHubView
+          user={user}
+          showToast={showToast}
+          onOpenQRScanner={() => setIsQRScannerOpen(true)}
+          onOpenVoiceDrawer={() => setIsVoiceDrawerOpen(true)}
+          onSwitchToTasks={() => {
+            setViewMode('tasks');
+            loadTasksFromNeon(user);
+          }}
+        />
+      )}
+
+      {/* VERTICAL 2: CAREER PLANNER */}
       {viewMode === 'career' && (
         <CareerPlannerView
           user={user}
@@ -395,7 +498,7 @@ export default function App() {
         />
       )}
 
-      {/* VIEW 2: DAILY TASKS */}
+      {/* VERTICAL 3: DAILY TASKS & CANONICAL WORKFLOW */}
       {viewMode === 'tasks' && (
         <>
           {/* Search Input Bar (when opened) */}
@@ -462,6 +565,8 @@ export default function App() {
                   onToggleComplete={handleToggleComplete}
                   onDelete={handleDeleteTask}
                   onUpdateTask={handleUpdateTask}
+                  onOpenQR={(t) => setTaskForQR(t)}
+                  onOpenDelegate={(t) => setTaskForDelegate(t)}
                 />
               ))
             )}
@@ -518,6 +623,47 @@ export default function App() {
           </div>
         </>
       )}
+
+      {/* QR Instruction Scanner Modal */}
+      <QRScannerModal 
+        isOpen={isQRScannerOpen}
+        onClose={() => setIsQRScannerOpen(false)}
+        onIngestTask={handleIngestCanonicalTask}
+        onIngestIdea={handleIngestIdea}
+        showToast={showToast}
+      />
+
+      {/* Task QR Generator Modal */}
+      <QRGeneratorModal 
+        isOpen={Boolean(taskForQR)}
+        onClose={() => setTaskForQR(null)}
+        item={taskForQR}
+        type="task"
+        showToast={showToast}
+      />
+
+      {/* Task Delegate Assignment Modal */}
+      <DelegateModal 
+        isOpen={Boolean(taskForDelegate)}
+        onClose={() => setTaskForDelegate(null)}
+        targetItem={taskForDelegate}
+        currentDelegate={taskForDelegate?.delegate}
+        onSelectDelegate={(newDelegate) => {
+          if (taskForDelegate) {
+            handleUpdateTask({ ...taskForDelegate, delegate: newDelegate });
+          }
+          setTaskForDelegate(null);
+        }}
+        showToast={showToast}
+      />
+
+      {/* Voice Instruction Canonical Drawer */}
+      <VoiceCanonicalDrawer 
+        isOpen={isVoiceDrawerOpen}
+        onClose={() => setIsVoiceDrawerOpen(false)}
+        onSaveCanonicalTask={handleIngestCanonicalTask}
+        showToast={showToast}
+      />
 
       {/* Settings Modal */}
       <SettingsModal 
