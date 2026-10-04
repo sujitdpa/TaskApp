@@ -3,9 +3,9 @@ import { neon } from '@neondatabase/serverless';
 // Internal Neon Serverless Postgres Connection
 // Configured internally via environment variable or default serverless pool.
 // Users never have to enter or manage connection strings manually.
-export const INTERNAL_NEON_URL = 
-  import.meta.env.VITE_NEON_DATABASE_URL || 
-  'postgresql://neondb_owner:npg_gYI9xJ1iU4wF@ep-plain-smoke-a51vcfc3.us-east-2.aws.neon.tech/neondb?sslmode=require';
+export const INTERNAL_NEON_URL =
+  import.meta.env.VITE_NEON_DATABASE_URL ||
+  'postgresql://neondb_owner:npg_nHlWA34zthqi@ep-silent-wind-b8g41y54-pooler.c-14.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require';
 
 const LOCAL_STORAGE_KEY = 'auratask_local_tasks';
 
