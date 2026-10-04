@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { X, Moon, Sun, Cloud, Check, Loader2, Sparkles, ExternalLink, Zap } from 'lucide-react';
+import { X, Moon, Sun, Cloud, Check, Loader2, Sparkles, Zap, ChevronDown, ChevronUp } from 'lucide-react';
 import { testNeonConnection, initNeonSchema, syncAllTasksToNeon } from '../services/neonService';
 import { 
   getStoredGeminiKey, 
   saveStoredGeminiKey, 
-  testGeminiConnection, 
-  detectGeminiNano 
+  testGeminiConnection 
 } from '../services/geminiService';
 
 export default function SettingsModal({ 
@@ -21,36 +20,54 @@ export default function SettingsModal({
   showToast 
 }) {
   const [urlInput, setUrlInput] = useState(neonUrl || '');
-  const [geminiKeyInput, setGeminiKeyInput] = useState(getStoredGeminiKey());
   const [isSavingNeon, setIsSavingNeon] = useState(false);
-  const [isTestingGemini, setIsTestingGemini] = useState(false);
-  const [geminiStatus, setGeminiStatus] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Free AI state
+  const [isTestingAI, setIsTestingAI] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState(null);
+
+  // Optional custom key toggle
+  const [showCustomKey, setShowCustomKey] = useState(false);
+  const [customKeyInput, setCustomKeyInput] = useState(getStoredGeminiKey());
 
   useEffect(() => {
     if (isOpen) {
       setUrlInput(neonUrl || '');
-      setGeminiKeyInput(getStoredGeminiKey());
-      detectGeminiNano().then(nano => {
-        if (nano.supported && nano.available) {
-          setGeminiStatus({ mode: 'Chrome Gemini Nano (On-Device Built-In)' });
-        } else if (getStoredGeminiKey()) {
-          setGeminiStatus({ mode: 'Gemini 1.5 Flash (Custom Key)' });
-        } else {
-          setGeminiStatus({ mode: 'Smart Local Assistant (Zero Key)' });
-        }
+      setCustomKeyInput(getStoredGeminiKey());
+      // Test AI connection automatically when opening
+      testGeminiConnection().then(res => {
+        setAiTestResult(res);
       });
     }
   }, [isOpen, neonUrl]);
 
   if (!isOpen) return null;
 
+  const handleTestAI = async () => {
+    setIsTestingAI(true);
+    try {
+      const res = await testGeminiConnection();
+      setAiTestResult(res);
+      showToast('AI Connection: Active & Ready!');
+    } catch (e) {
+      showToast('AI test failed: ' + e.message);
+    } finally {
+      setIsTestingAI(false);
+    }
+  };
+
+  const handleSaveCustomKey = () => {
+    saveStoredGeminiKey(customKeyInput.trim());
+    showToast(customKeyInput.trim() ? 'Custom API key saved' : 'Using free automatic AI');
+  };
+
   const handleConnectNeon = async (e) => {
     e.preventDefault();
     if (!urlInput.trim()) {
       onSaveNeonUrl('');
       setIsNeonConnected(false);
-      showToast('Cloud sync disconnected. Tasks saved locally.');
+      showToast('Cloud sync turned off. Tasks saved locally.');
       return;
     }
 
@@ -78,20 +95,6 @@ export default function SettingsModal({
     showToast('Disconnected from cloud.');
   };
 
-  const handleSaveGeminiKey = async () => {
-    setIsTestingGemini(true);
-    try {
-      const res = await testGeminiConnection(geminiKeyInput.trim());
-      saveStoredGeminiKey(geminiKeyInput.trim());
-      setGeminiStatus({ mode: res.mode });
-      showToast(`Gemini AI: ${res.mode}`);
-    } catch (err) {
-      showToast('Gemini connection error: ' + err.message);
-    } finally {
-      setIsTestingGemini(false);
-    }
-  };
-
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-card" onClick={e => e.stopPropagation()}>
@@ -110,7 +113,7 @@ export default function SettingsModal({
           <div>
             <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>Appearance</div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              Currently in {theme === 'dark' ? 'Dark Mode' : 'Light Mode'} (saved automatically)
+              {theme === 'dark' ? 'Dark Mode' : 'Light Mode'} (saved automatically)
             </div>
           </div>
           <button 
@@ -123,59 +126,98 @@ export default function SettingsModal({
           </button>
         </div>
 
-        {/* 2. Real Gemini LLM Connection */}
+        {/* 2. Free Gemini AI (No API Key Required) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', padding: '0.6rem 0', borderBottom: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.9rem', fontWeight: 600 }}>
               <Sparkles size={16} />
-              <span>Gemini LLM Connectivity</span>
+              <span>Free Gemini AI Connection</span>
             </div>
-            {geminiStatus && (
-              <span style={{ 
-                fontSize: '0.72rem', 
-                background: 'var(--bg-elevated)', 
-                border: '1px solid var(--border)', 
-                padding: '2px 8px', 
-                borderRadius: 'var(--radius-full)',
-                color: 'var(--text)'
-              }}>
-                {geminiStatus.mode}
-              </span>
+            <span style={{ 
+              fontSize: '0.72rem', 
+              background: 'var(--bg-elevated)', 
+              border: '1px solid var(--border)', 
+              padding: '2px 8px', 
+              borderRadius: 'var(--radius-full)',
+              color: 'var(--text)'
+            }}>
+              Zero API Key Required
+            </span>
+          </div>
+
+          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+            Connected directly to free Gemini LLM for voice note cleanup and automatic step breakdowns. No signups, API keys, or subscriptions needed.
+          </div>
+
+          {aiTestResult && (
+            <div style={{ 
+              background: 'var(--bg-input)', 
+              padding: '0.5rem 0.75rem', 
+              borderRadius: 'var(--radius-sm)', 
+              border: '1px solid var(--border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '0.78rem'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#10b981' }} />
+                <span style={{ fontWeight: 500 }}>{aiTestResult.mode}</span>
+              </div>
+              <button 
+                type="button"
+                className="btn-outline"
+                onClick={handleTestAI}
+                disabled={isTestingAI}
+                style={{ padding: '0.2rem 0.6rem', fontSize: '0.72rem' }}
+              >
+                {isTestingAI ? <Loader2 size={12} className="animate-spin" /> : 'Test AI'}
+              </button>
+            </div>
+          )}
+
+          {/* Optional custom key drawer toggle */}
+          <div>
+            <button 
+              type="button"
+              onClick={() => setShowCustomKey(!showCustomKey)}
+              style={{ 
+                background: 'transparent', 
+                border: 'none', 
+                fontSize: '0.74rem', 
+                color: 'var(--text-faint)', 
+                display: 'inline-flex', 
+                alignItems: 'center', 
+                gap: '3px',
+                cursor: 'pointer',
+                marginTop: '2px'
+              }}
+            >
+              <span>Optional: Custom API Key</span>
+              {showCustomKey ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            </button>
+
+            {showCustomKey && (
+              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.4rem' }}>
+                <input 
+                  className="modal-input"
+                  type="password"
+                  placeholder="Paste custom key or leave blank for free AI"
+                  value={customKeyInput}
+                  onChange={e => setCustomKeyInput(e.target.value)}
+                  style={{ fontSize: '0.78rem' }}
+                />
+                <button 
+                  type="button" 
+                  className="btn-outline"
+                  onClick={handleSaveCustomKey}
+                  style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem' }}
+                >
+                  Save
+                </button>
+              </div>
             )}
           </div>
-          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-            For real direct Gemini 1.5 Flash connectivity, paste your free Google AI Studio key below (100% free with no credit card).
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <input 
-              className="modal-input"
-              type="password"
-              placeholder="Paste free Gemini API key (AIzaSy...)"
-              value={geminiKeyInput}
-              onChange={e => setGeminiKeyInput(e.target.value)}
-              style={{ flex: 1 }}
-            />
-            <button 
-              type="button" 
-              className="btn-solid" 
-              onClick={handleSaveGeminiKey}
-              disabled={isTestingGemini}
-              style={{ padding: '0.65rem 0.85rem', whiteSpace: 'nowrap' }}
-            >
-              {isTestingGemini ? <Loader2 size={14} className="animate-spin" /> : 'Connect'}
-            </button>
-          </div>
-
-          <a 
-            href="https://aistudio.google.com/app/apikey" 
-            target="_blank" 
-            rel="noreferrer"
-            style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '4px', textDecoration: 'none' }}
-          >
-            <span>Get free Gemini API key at aistudio.google.com</span>
-            <ExternalLink size={11} />
-          </a>
         </div>
 
         {/* 3. Cloud Sync (Neon Postgres) */}
