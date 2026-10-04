@@ -10,20 +10,31 @@ const sql = neon(NEON_URL);
 let schemaInitialized = false;
 async function ensureSchema() {
   if (schemaInitialized) return;
-  await sql`
-    CREATE TABLE IF NOT EXISTS tasks (
-      id VARCHAR(64) PRIMARY KEY,
-      user_id VARCHAR(128) DEFAULT 'guest',
-      title VARCHAR(255) NOT NULL,
-      note TEXT,
-      completed BOOLEAN DEFAULT FALSE,
-      due_date VARCHAR(64),
-      steps JSONB DEFAULT '[]'::jsonb,
-      created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-      updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-    );
-  `;
-  schemaInitialized = true;
+  try {
+    await sql`
+      CREATE TABLE IF NOT EXISTS tasks (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(128) DEFAULT 'guest',
+        title VARCHAR(255) NOT NULL,
+        note TEXT,
+        completed BOOLEAN DEFAULT FALSE,
+        due_date VARCHAR(64),
+        steps JSONB DEFAULT '[]'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
+    `;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS user_id VARCHAR(128) DEFAULT 'guest';`;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS note TEXT;`;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed BOOLEAN DEFAULT FALSE;`;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS steps JSONB DEFAULT '[]'::jsonb;`;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date VARCHAR(64);`;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();`;
+    await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();`;
+    schemaInitialized = true;
+  } catch (schemaErr) {
+    console.warn('Schema ensure notice:', schemaErr);
+  }
 }
 
 export default async function handler(req, res) {
@@ -40,7 +51,11 @@ export default async function handler(req, res) {
 
   try {
     await ensureSchema();
-    const userId = req.query?.userId || 'guest';
+    let parsedBody = {};
+    if (req.body) {
+      parsedBody = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+    }
+    const userId = req.query?.userId || parsedBody?.userId || 'guest';
 
     // 1. GET: Fetch all tasks
     if (req.method === 'GET') {
