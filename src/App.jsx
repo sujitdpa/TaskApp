@@ -5,13 +5,11 @@ import SettingsModal from './components/SettingsModal';
 import GoogleAuthButton from './components/GoogleAuthButton';
 
 import { 
-  initInternalNeon,
-  loadLocalTasks, 
-  saveLocalTasks, 
   fetchTasksFromNeon, 
   saveTaskToNeon, 
-  deleteTaskFromNeon, 
-  syncAllTasksToNeon 
+  toggleTaskCompleteInNeon,
+  deleteTaskFromNeon,
+  testNeonConnection
 } from './services/neonService';
 
 import { getCurrentUser, initializeGoogleAuth } from './services/authService';
@@ -27,8 +25,8 @@ import {
   Moon, 
   ArrowUp,
   X,
-  CloudCheck,
-  Cloud
+  Database,
+  Loader2
 } from 'lucide-react';
 
 export default function App() {
@@ -36,6 +34,7 @@ export default function App() {
   const [user, setUser] = useState(() => getCurrentUser());
 
   const [tasks, setTasks] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('all'); // 'today' | 'all' | 'done'
 
   // Persistent Light & Dark Theme
@@ -56,7 +55,7 @@ export default function App() {
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const recognizerRef = useRef(null);
 
-  // Settings
+  // Settings Modal
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   // Toast
@@ -75,25 +74,18 @@ export default function App() {
     } catch (e) {}
   }, [theme]);
 
-  // Load and auto-sync tasks for current user
-  const loadTasksForUser = async (currentUser) => {
+  // Load tasks directly from Neon PostgreSQL (no local storage)
+  const loadTasksFromNeon = async (currentUser) => {
+    setIsLoading(true);
     const userId = currentUser ? currentUser.id : 'guest';
-    const local = loadLocalTasks(userId);
-    setTasks(local);
-
-    // Auto-connect to Neon Postgres internally in the background
     try {
-      await initInternalNeon();
-      const cloudTasks = await fetchTasksFromNeon(userId);
-      if (cloudTasks && cloudTasks.length > 0) {
-        setTasks(cloudTasks);
-        saveLocalTasks(cloudTasks, userId);
-      } else if (local.length > 0) {
-        // Sync local starter tasks to Neon automatically
-        await syncAllTasksToNeon(local, userId);
-      }
-    } catch (e) {
-      console.warn('Neon internal auto-sync notice:', e);
+      const neonTasks = await fetchTasksFromNeon(userId);
+      setTasks(neonTasks || []);
+    } catch (err) {
+      console.error('Failed to load tasks from Neon:', err);
+      showToast('Error connecting to Neon database. Please check your network.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -101,48 +93,30 @@ export default function App() {
   useEffect(() => {
     initializeGoogleAuth((authenticatedUser) => {
       setUser(authenticatedUser);
-      loadTasksForUser(authenticatedUser);
+      loadTasksFromNeon(authenticatedUser);
       showToast(`Welcome, ${authenticatedUser.name}!`);
     });
 
-    loadTasksForUser(user);
+    loadTasksFromNeon(user);
   }, []);
 
   // When user signs in or out
   const handleAuthChange = (newUser) => {
     setUser(newUser);
-    loadTasksForUser(newUser);
+    loadTasksFromNeon(newUser);
   };
 
-  // Update tasks helper (with automatic internal Neon cloud sync)
-  const updateTasks = async (newTasks, action = null) => {
-    const userId = user ? user.id : 'guest';
-    setTasks(newTasks);
-    saveLocalTasks(newTasks, userId);
-
-    // Save directly to Neon Postgres internally
-    try {
-      if (action?.type === 'save') {
-        await saveTaskToNeon(action.task, userId);
-      } else if (action?.type === 'delete') {
-        await deleteTaskFromNeon(action.id);
-      } else {
-        await syncAllTasksToNeon(newTasks, userId);
-      }
-    } catch (err) {
-      console.warn('Neon cloud sync note:', err);
-    }
-  };
-
-  // Add Task
+  // Add Task directly to Neon Database
   const handleAddTask = async (textToAdd, explicitDueDate = '') => {
     const raw = (textToAdd || inputText).trim();
     if (!raw) return;
 
     const processed = processVoiceNote(raw);
+    const userId = user ? user.id : 'guest';
 
     const newTask = {
       id: `task-${Date.now()}`,
+      userId,
       title: processed.title,
       note: processed.note,
       completed: false,
@@ -151,39 +125,64 @@ export default function App() {
       createdAt: new Date().toISOString()
     };
 
-    const updated = [newTask, ...tasks];
-    await updateTasks(updated, { type: 'save', task: newTask });
+    // Optimistic UI update
+    setTasks(prev => [newTask, ...prev]);
     setInputText('');
     setVoiceTranscript('');
     setIsRecordingVoice(false);
-    showToast('Task added');
+
+    try {
+      await saveTaskToNeon(newTask, userId);
+      showToast('Saved to Neon Postgres');
+    } catch (err) {
+      showToast('Failed to save to Neon database.');
+      // Revert if database save failed
+      setTasks(prev => prev.filter(t => t.id !== newTask.id));
+    }
   };
 
-  // Toggle Complete
+  // Toggle Complete directly in Neon Database
   const handleToggleComplete = async (taskId) => {
     const target = tasks.find(t => t.id === taskId);
     if (!target) return;
     const isNowDone = !target.completed;
-    const updatedTask = {
-      ...target,
-      completed: isNowDone,
-      completedAt: isNowDone ? new Date().toISOString() : null
-    };
-    const updated = tasks.map(t => t.id === taskId ? updatedTask : t);
-    await updateTasks(updated, { type: 'save', task: updatedTask });
+
+    // Optimistic UI update
+    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, completed: isNowDone } : t));
+
+    try {
+      await toggleTaskCompleteInNeon(taskId, isNowDone);
+    } catch (err) {
+      showToast('Error updating task in Neon.');
+      // Revert
+      setTasks(prev => prev.map(t => t.id === taskId ? { ...t, completed: !isNowDone } : t));
+    }
   };
 
-  // Delete Task
+  // Delete Task directly from Neon Database
   const handleDeleteTask = async (taskId) => {
-    const updated = tasks.filter(t => t.id !== taskId);
-    await updateTasks(updated, { type: 'delete', id: taskId });
-    showToast('Task deleted');
+    const backup = [...tasks];
+    setTasks(prev => prev.filter(t => t.id !== taskId));
+
+    try {
+      await deleteTaskFromNeon(taskId);
+      showToast('Deleted from Neon Postgres');
+    } catch (err) {
+      showToast('Error deleting task from Neon.');
+      setTasks(backup);
+    }
   };
 
-  // Update Task (e.g. sub-steps)
+  // Update Task (e.g. sub-steps) directly in Neon Database
   const handleUpdateTask = async (updatedTask) => {
-    const updated = tasks.map(t => t.id === updatedTask.id ? updatedTask : t);
-    await updateTasks(updated, { type: 'save', task: updatedTask });
+    const userId = user ? user.id : 'guest';
+    setTasks(prev => prev.map(t => t.id === updatedTask.id ? updatedTask : t));
+
+    try {
+      await saveTaskToNeon(updatedTask, userId);
+    } catch (err) {
+      showToast('Error updating task in Neon.');
+    }
   };
 
   // Voice Note Recording
@@ -287,11 +286,11 @@ export default function App() {
         <div>
           <div className="header-title">Tasks</div>
           <div className="header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <span>{activeCount === 0 ? 'All caught up' : `${activeCount} pending`}</span>
+            <span>{isLoading ? 'Loading from Neon...' : (activeCount === 0 ? 'All caught up' : `${activeCount} pending`)}</span>
             <span>•</span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-              <Cloud size={11} />
-              <span>Neon Synced</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981', fontWeight: 600 }}>
+              <Database size={11} />
+              <span>Neon Database</span>
             </span>
           </div>
         </div>
@@ -342,7 +341,7 @@ export default function App() {
           <input 
             className="modal-input"
             type="text"
-            placeholder="Search your tasks..."
+            placeholder="Search your tasks in Neon..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             autoFocus
@@ -385,27 +384,34 @@ export default function App() {
         onCancel={handleCancelVoice}
       />
 
-      {/* Task List */}
+      {/* Task List (Direct from Neon Postgres) */}
       <main className="task-list">
-        {filteredTasks.map(task => (
-          <TaskItem 
-            key={task.id}
-            task={task}
-            onToggleComplete={handleToggleComplete}
-            onDelete={handleDeleteTask}
-            onUpdateTask={handleUpdateTask}
-          />
-        ))}
+        {isLoading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', gap: '0.6rem', color: 'var(--text-muted)' }}>
+            <Loader2 size={24} className="animate-spin" color="var(--text)" />
+            <span style={{ fontSize: '0.85rem' }}>Loading from Neon Postgres...</span>
+          </div>
+        ) : (
+          filteredTasks.map(task => (
+            <TaskItem 
+              key={task.id}
+              task={task}
+              onToggleComplete={handleToggleComplete}
+              onDelete={handleDeleteTask}
+              onUpdateTask={handleUpdateTask}
+            />
+          ))
+        )}
 
-        {filteredTasks.length === 0 && (
+        {!isLoading && filteredTasks.length === 0 && (
           <div className="empty-state">
             <div className="empty-title">
-              {activeTab === 'done' ? 'No completed tasks yet' : 'No tasks here'}
+              {activeTab === 'done' ? 'No completed tasks yet' : 'No tasks in database'}
             </div>
             <div className="empty-desc">
               {activeTab === 'done' 
-                ? 'Check off tasks to archive them here.' 
-                : 'Tap the microphone below to add a voice note, or type a task.'}
+                ? 'Check off tasks to mark them complete in Neon.' 
+                : 'Tap the microphone below to add a voice note, or type a task to save directly to Neon Postgres.'}
             </div>
           </div>
         )}
@@ -441,7 +447,7 @@ export default function App() {
             type="submit" 
             className="submit-btn"
             disabled={!inputText.trim() && !isRecordingVoice}
-            title="Add task"
+            title="Add task directly to Neon"
           >
             <ArrowUp size={18} strokeWidth={2.5} />
           </button>

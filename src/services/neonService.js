@@ -1,74 +1,18 @@
 import { neon } from '@neondatabase/serverless';
 
-// Internal Neon Serverless Postgres Connection
-// Configured internally via environment variable or default serverless pool.
-// Users never have to enter or manage connection strings manually.
+// User's Direct Neon Serverless Postgres Connection
+// All tasks are read and written directly to Neon PostgreSQL (no local storage).
 export const INTERNAL_NEON_URL =
   import.meta.env.VITE_NEON_DATABASE_URL ||
   'postgresql://neondb_owner:npg_nHlWA34zthqi@ep-silent-wind-b8g41y54-pooler.c-14.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require';
 
-const LOCAL_STORAGE_KEY = 'auratask_local_tasks';
-
-export const DEFAULT_TASKS = [
-  {
-    id: 'task-1',
-    title: 'Tap the microphone to speak a voice note',
-    note: 'Say e.g. "Buy groceries tomorrow" to see speech recognition.',
-    completed: false,
-    dueDate: new Date().toISOString().split('T')[0],
-    steps: [
-      { id: 's-1', title: 'Tap the mic icon at the bottom', completed: true },
-      { id: 's-2', title: 'Speak clearly into your microphone', completed: false }
-    ],
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'task-2',
-    title: 'Your tasks automatically sync to Neon Postgres cloud',
-    note: 'All connectivity is configured internally without manual setup.',
-    completed: false,
-    dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
-    steps: [],
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'task-3',
-    title: 'Sign in with Google to sync across all your devices',
-    note: 'Tap the Google button in the header to connect your account.',
-    completed: true,
-    dueDate: '',
-    steps: [],
-    createdAt: new Date(Date.now() - 86400000).toISOString(),
-    completedAt: new Date().toISOString()
-  }
-];
-
-export function loadLocalTasks(userId = 'guest') {
-  try {
-    const raw = localStorage.getItem(`${LOCAL_STORAGE_KEY}_${userId}`);
-    if (!raw) {
-      return DEFAULT_TASKS;
-    }
-    return JSON.parse(raw);
-  } catch (e) {
-    return DEFAULT_TASKS;
-  }
-}
-
-export function saveLocalTasks(tasks, userId = 'guest') {
-  try {
-    localStorage.setItem(`${LOCAL_STORAGE_KEY}_${userId}`, JSON.stringify(tasks));
-  } catch (e) {
-    console.error('Failed to save local tasks', e);
-  }
-}
+const sql = neon(INTERNAL_NEON_URL);
 
 /**
- * Auto-initialize the Neon Postgres database schema internally
+ * Auto-initialize the Neon Postgres database schema
  */
 export async function initInternalNeon() {
   try {
-    const sql = neon(INTERNAL_NEON_URL);
     await sql`
       CREATE TABLE IF NOT EXISTS tasks (
         id VARCHAR(64) PRIMARY KEY,
@@ -84,19 +28,27 @@ export async function initInternalNeon() {
     `;
     return true;
   } catch (err) {
-    console.warn('Internal Neon auto-init warning (falling back to offline cache):', err);
-    return false;
+    console.error('Neon schema initialization error:', err);
+    throw err;
   }
 }
 
 /**
- * Fetch tasks from Neon Postgres for a specific user
+ * Fetch all tasks directly from Neon Postgres
  */
 export async function fetchTasksFromNeon(userId = 'guest') {
   try {
-    const sql = neon(INTERNAL_NEON_URL);
+    await initInternalNeon();
     const rows = await sql`
-      SELECT id, user_id as "userId", title, note, completed, due_date as "dueDate", steps, created_at as "createdAt"
+      SELECT 
+        id, 
+        user_id as "userId", 
+        title, 
+        note, 
+        completed, 
+        due_date as "dueDate", 
+        steps, 
+        created_at as "createdAt"
       FROM tasks
       WHERE user_id = ${userId} OR user_id = 'guest'
       ORDER BY created_at DESC;
@@ -104,6 +56,7 @@ export async function fetchTasksFromNeon(userId = 'guest') {
 
     return rows.map(r => ({
       id: r.id,
+      userId: r.userId || userId,
       title: r.title,
       note: r.note || '',
       completed: Boolean(r.completed),
@@ -112,17 +65,16 @@ export async function fetchTasksFromNeon(userId = 'guest') {
       createdAt: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString()
     }));
   } catch (err) {
-    console.warn('Neon internal fetch notice:', err);
-    return null;
+    console.error('Error fetching tasks directly from Neon:', err);
+    throw err;
   }
 }
 
 /**
- * Save / Upsert a single task in Neon Postgres
+ * Save / Insert task directly into Neon Postgres
  */
 export async function saveTaskToNeon(task, userId = 'guest') {
   try {
-    const sql = neon(INTERNAL_NEON_URL);
     const stepsJson = JSON.stringify(task.steps || []);
 
     await sql`
@@ -147,37 +99,50 @@ export async function saveTaskToNeon(task, userId = 'guest') {
     `;
     return true;
   } catch (err) {
-    console.warn('Neon internal save notice:', err);
-    return false;
+    console.error('Error saving task directly to Neon:', err);
+    throw err;
   }
 }
 
 /**
- * Delete task from Neon Postgres
+ * Toggle complete status directly in Neon Postgres
+ */
+export async function toggleTaskCompleteInNeon(taskId, completed) {
+  try {
+    await sql`
+      UPDATE tasks 
+      SET completed = ${Boolean(completed)}, updated_at = NOW() 
+      WHERE id = ${taskId};
+    `;
+    return true;
+  } catch (err) {
+    console.error('Error updating task in Neon:', err);
+    throw err;
+  }
+}
+
+/**
+ * Delete task directly from Neon Postgres
  */
 export async function deleteTaskFromNeon(taskId) {
   try {
-    const sql = neon(INTERNAL_NEON_URL);
     await sql`DELETE FROM tasks WHERE id = ${taskId};`;
     return true;
   } catch (err) {
-    console.warn('Neon internal delete notice:', err);
-    return false;
+    console.error('Error deleting task directly from Neon:', err);
+    throw err;
   }
 }
 
 /**
- * Sync entire local task list to Neon Postgres
+ * Test Neon Postgres database connection
  */
-export async function syncAllTasksToNeon(tasks, userId = 'guest') {
+export async function testNeonConnection() {
   try {
-    await initInternalNeon();
-    for (const t of tasks) {
-      await saveTaskToNeon(t, userId);
-    }
-    return true;
+    const res = await sql`SELECT 1 as ok, NOW() as server_time;`;
+    return Boolean(res && res.length > 0);
   } catch (err) {
-    console.warn('Neon batch sync notice:', err);
+    console.error('Neon test connection error:', err);
     return false;
   }
 }
