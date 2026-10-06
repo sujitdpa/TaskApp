@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { X, Download, Copy, Check, QrCode, Share2 } from 'lucide-react';
-import { generateQRCodeDataURL, formatCanonicalTaskForQR, formatIdeaForQR } from '../services/qrService.js';
+import { generateQRCodeDataURL, formatCanonicalTaskForQR } from '../services/qrService.js';
 
 export default function QRGeneratorModal({ 
   isOpen, 
   onClose, 
-  item, // either a task or an idea
-  type = 'task', // 'task' | 'idea'
+  item,
+  type = 'task',
   showToast 
 }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -17,13 +17,7 @@ export default function QRGeneratorModal({
     if (!isOpen || !item) return;
 
     setIsLoading(true);
-    let payload = '';
-
-    if (type === 'task') {
-      payload = formatCanonicalTaskForQR(item);
-    } else {
-      payload = formatIdeaForQR(item);
-    }
+    const payload = formatCanonicalTaskForQR(item);
 
     generateQRCodeDataURL(payload, { width: 340 })
       .then(url => {
@@ -34,12 +28,12 @@ export default function QRGeneratorModal({
         console.error('QR Gen error:', err);
         setIsLoading(false);
       });
-  }, [isOpen, item, type]);
+  }, [isOpen, item]);
 
   if (!isOpen || !item) return null;
 
   const handleCopy = () => {
-    const raw = type === 'task' ? formatCanonicalTaskForQR(item) : formatIdeaForQR(item);
+    const raw = formatCanonicalTaskForQR(item);
     navigator.clipboard?.writeText(raw);
     setCopied(true);
     if (showToast) showToast('QR payload copied to clipboard');
@@ -50,7 +44,7 @@ export default function QRGeneratorModal({
     if (!qrDataUrl) return;
     const a = document.createElement('a');
     a.href = qrDataUrl;
-    a.download = `qr-${type}-${item.id || 'canonical'}.png`;
+    a.download = `qr-task-${item.id || 'canonical'}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -67,7 +61,7 @@ export default function QRGeneratorModal({
             </div>
             <div>
               <h2 className="modal-title" style={{ fontSize: '1.05rem', margin: 0 }}>
-                {type === 'task' ? 'Canonical Task QR' : 'Ideation Hub QR'}
+                Canonical Task QR
               </h2>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Scan on mobile or device to ingest into workflow</div>
             </div>

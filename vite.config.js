@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tasksHandler from './api/tasks.js';
-import ideationHandler from './api/ideation.js';
 
 export default defineConfig({
   plugins: [
@@ -11,10 +10,8 @@ export default defineConfig({
       configureServer(server) {
         server.middlewares.use(async (req, res, next) => {
           const isTasks = req.url && req.url.startsWith('/api/tasks');
-          const isIdeation = req.url && req.url.startsWith('/api/ideation');
           
-          if (isTasks || isIdeation) {
-            const activeHandler = isIdeation ? ideationHandler : tasksHandler;
+          if (isTasks) {
             const urlObj = new URL(req.url, 'http://localhost:3000');
             req.query = Object.fromEntries(urlObj.searchParams);
 
@@ -32,7 +29,7 @@ export default defineConfig({
                   res.setHeader('Content-Type', 'application/json');
                   res.end(JSON.stringify(data));
                 };
-                await activeHandler(req, res);
+                await tasksHandler(req, res);
               });
               return;
             }
@@ -42,7 +39,7 @@ export default defineConfig({
               res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify(data));
             };
-            await activeHandler(req, res);
+            await tasksHandler(req, res);
             return;
           }
           next();

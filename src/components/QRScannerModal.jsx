@@ -19,7 +19,6 @@ export default function QRScannerModal({
   isOpen, 
   onClose, 
   onIngestTask, 
-  onIngestIdea,
   showToast 
 }) {
   const [activeTab, setActiveTab] = useState('camera'); // 'camera' | 'upload' | 'simulate'
@@ -146,7 +145,7 @@ export default function QRScannerModal({
         id: `task-qr-${Date.now()}`,
         title: 'Conduct Grid Security Audit on AuraGrid IoT Protocol',
         note: 'Verify cryptographic signatures and automated battery clearing settlement.',
-        vertical: 'ideation',
+        vertical: 'tasks',
         priority: 'high',
         dueDate: new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0],
         delegate: {
@@ -166,27 +165,6 @@ export default function QRScannerModal({
         parsed: { kind: 'canonical_task', data: canon }
       });
       if (showToast) showToast('Simulated Canonical Task QR scanned!');
-    } else if (type === 'new_idea') {
-      const ideaPayload = {
-        type: 'ideation_hub_idea',
-        id: `idea-qr-${Date.now()}`,
-        title: 'SolarDrone: Autonomous Reforestation Seed Drop',
-        problem: 'Wildfire-damaged mountain slopes cannot be reached safely by human planting teams.',
-        solution: 'Swarm drones equipped with native seed pods and solar charging stations that replant high-altitude forests.',
-        category: 'GreenTech',
-        stage: 'ideation',
-        upvotes: 8,
-        delegate: {
-          name: 'Dr. Aris Thorne',
-          role: 'Think-Tank Senior Strategist',
-          avatar: '🧠'
-        }
-      };
-      setScannedResult({
-        raw: JSON.stringify(ideaPayload),
-        parsed: { kind: 'ideation_hub_idea', data: ideaPayload }
-      });
-      if (showToast) showToast('Simulated Ideation Hub Idea QR scanned!');
     }
   };
 
@@ -213,7 +191,7 @@ export default function QRScannerModal({
             </div>
             <div>
               <h2 className="modal-title" style={{ fontSize: '1.05rem', margin: 0 }}>QR Instruction Scanner</h2>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Scan canonical tasks, instructions, or ecosystem ideas</div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Scan canonical tasks or spoken instructions</div>
             </div>
           </div>
           <button className="icon-btn" onClick={onClose} title="Close">
@@ -304,15 +282,6 @@ export default function QRScannerModal({
                 <ArrowRight size={14} color="var(--text-muted)" />
               </div>
 
-              <div className="qr-preset-card" onClick={() => handleSimulate('new_idea')}>
-                <div className="qr-preset-icon">💡</div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>Ideation Hub Idea QR</div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>SolarDrone seed planting idea assigned to Dr. Aris Thorne</div>
-                </div>
-                <ArrowRight size={14} color="var(--text-muted)" />
-              </div>
-
               <div className="qr-preset-card" onClick={() => handleSimulate('voice_instruction')}>
                 <div className="qr-preset-icon">🎙️</div>
                 <div style={{ flex: 1 }}>
@@ -370,34 +339,6 @@ export default function QRScannerModal({
                     }}
                   >
                     <span>Ingest into Canonical Tasks</span>
-                    <ArrowRight size={14} />
-                  </button>
-                </div>
-              )}
-
-              {/* Ideation Hub Idea Result */}
-              {scannedResult.parsed?.kind === 'ideation_hub_idea' && (
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>{scannedResult.parsed.data.title}</div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '2px' }}>{scannedResult.parsed.data.problem}</div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
-                    <span className="category-pill">{scannedResult.parsed.data.category}</span>
-                    <div className="delegate-badge">
-                      <span>{scannedResult.parsed.data.delegate?.avatar || '💡'}</span>
-                      <span>{scannedResult.parsed.data.delegate?.name}</span>
-                    </div>
-                  </div>
-
-                  <button 
-                    className="btn-primary" 
-                    style={{ width: '100%', marginTop: '0.9rem' }}
-                    onClick={() => {
-                      if (onIngestIdea) onIngestIdea(scannedResult.parsed.data);
-                      onClose();
-                    }}
-                  >
-                    <span>Ingest into Ideation Hub Pipeline</span>
                     <ArrowRight size={14} />
                   </button>
                 </div>

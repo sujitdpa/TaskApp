@@ -1,39 +1,28 @@
-# AuraTask • Minimalist Multi-Vertical Workflow & Ideation Hub
+# AuraTask • Minimalist Workflow App with QR, Voice & Neon DB
 
-A minimalist, high-performance workflow and task ecosystem featuring **Neon Serverless Postgres** cloud persistence, **Gemini LLM free direct connectivity**, **QR scanning & code generation**, **voice canonicalization**, and an **ecosystem of shared responsibilities**.
+A minimalist, high-performance workflow and task ecosystem featuring **Neon Serverless Postgres** cloud persistence, **Gemini LLM free direct connectivity**, **QR scanning & code generation**, **ambient voice canonicalization**, and an **ecosystem of shared responsibilities**.
 
 ---
 
 ## ✨ Highlights & Architecture
 
 ### 1. Multi-Vertical Workflow Architecture
-- **Flagship Vertical: Ideation Hub**: A 10-stage end-to-end innovation and venture pipeline:
-  1. **Idea Generation**: Ideas ingested via hands-free Voice, camera QR scanning, or quick submission.
-  2. **Ecosystem Upvoting**: Community members review and vote on promising ideas.
-  3. **AI Viability Analysis**: Gemini LLM analyzes top ideas for viability score (0-100), market TAM, competitive moats, and critical risks.
-  4. **Workflow Queue (Judges)**: Top 4-5 ideas are automatically routed to the Power User Judges queue for scoping and opportunity creation.
-  5. **Crowdsourced Funding Campaign**: Published to live public crowdfunding with interactive backer pledging ($50, $250, $1,000, custom) and funding progress bars.
-  6. **Think-Tank Group Refinement**: Top funded ideas are taken to the Think-Tank chamber for strategic pivot, persona definition, and technical breakthrough roadmapping.
-  7. **AI Prototyping (Gemini)**: Refined ideas are polished by Gemini into software architecture specs, tech stack blueprints, and MVP wireframes.
-  8. **Ecosystem Partner Presentation**: Prototypes are presented to ecosystem partners (Cloud, Payment, Industry alliances) for strategic endorsements and signed LOIs.
-  9. **VC Investment Rounds**: Final listed ideas are pitched to venture capitalists for Seed/Series A investment rounds ($1.5M Seed @ $7.5M valuation).
-  10. **Build Real Solutions**: Once funded, ideas graduate into real execution, automatically creating canonical tasks dispatched directly into the Neon database!
-- **Vertical 2: Daily Tasks**: Minimalist personal & team task management, with checklist steps, date tags, and instant QR sharing.
-- **Vertical 3: Career Planner**: AI career trajectory interview, multi-year prediction horizons, and 6-month milestone roadmaps.
+- **Vertical 1: Daily Tasks**: Minimalist personal & team task management, with checklist steps, date tags, delegate assignments, and instant QR sharing.
+- **Vertical 2: Career Planner**: AI career trajectory interview, multi-year prediction horizons, and 6-month actionable milestone roadmaps.
 
 ### 2. QR Scanning & Barcode Intelligence
 - **Camera QR Scanner**: Real-time camera viewfinder with laser scan line, automatic barcode detection (`jsqr` + `BarcodeDetector` API).
 - **QR Image Upload**: Drag-and-drop or select screenshots to decode QR codes in browser.
-- **QR Code Generator**: 1-click generation and PNG download for any task, idea, or delegate payload.
-- **Instant Ingestion**: Decodes canonical task payloads, ideas, and delegation triggers with one tap.
+- **QR Code Generator**: 1-click generation and PNG download for any task or delegate payload.
+- **Instant Ingestion**: Decodes canonical task payloads, instructions, and delegation triggers with one tap.
 
 ### 3. Voice Instruction & Gemini Canonicalization
 - **Ambient Voice Capture**: Hands-free Web Speech API with audio pulse animation.
-- **Gemini Task Canonicalizer**: Automatically extracts canonical title, objective, suggested delegate, priority, category, and checklist steps.
-- **Shared Responsibilities Roster**: Delegates assigned across ecosystem roles (Idea Proposers, Lead Judges, Crowdfund Strategists, Think-Tank Leads, Rapid Prototypers, Partner Liaisons, VC Investors, Solution Builders).
+- **Gemini Task Canonicalizer**: Automatically extracts canonical title, objective, suggested delegate, priority, category, and checklist steps from spoken instructions.
+- **Shared Responsibilities Roster**: Assign delegates across ecosystem roles for collaborative execution.
 
 ### 4. Neon Serverless Postgres Backend
-- Unified persistence for both canonical tasks (`tasks` table) and Ideation Hub ideas (`ideation_ideas` table) over serverless HTTP drivers with zero cold starts.
+- Unified cloud persistence for tasks over serverless HTTP drivers with zero cold starts.
 
 ## 🚀 Quick Start
 

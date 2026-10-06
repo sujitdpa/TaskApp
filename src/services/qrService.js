@@ -41,24 +41,6 @@ export function formatCanonicalTaskForQR(task) {
 }
 
 /**
- * Format an Idea for QR payload
- */
-export function formatIdeaForQR(idea) {
-  return JSON.stringify({
-    type: 'ideation_hub_idea',
-    version: '1.0',
-    id: idea.id,
-    title: idea.title,
-    problem: idea.problem || '',
-    solution: idea.solution || '',
-    category: idea.category || 'General',
-    stage: idea.stage || 'ideation',
-    upvotes: idea.upvotes || 1,
-    delegate: idea.delegate || { name: 'Idea Proposer', role: 'Innovator', avatar: '💡' }
-  });
-}
-
-/**
  * Parse any raw QR string into structured instructions or canonical data
  */
 export function parseQRContent(rawString) {
@@ -72,12 +54,6 @@ export function parseQRContent(rawString) {
       if (parsed.type === 'canonical_task') {
         return {
           kind: 'canonical_task',
-          data: parsed
-        };
-      }
-      if (parsed.type === 'ideation_hub_idea') {
-        return {
-          kind: 'ideation_hub_idea',
           data: parsed
         };
       }

@@ -9,7 +9,6 @@ import {
   saveTaskToNeon, 
   toggleTaskCompleteInNeon,
   deleteTaskFromNeon,
-  saveIdeaToNeon,
   testNeonConnection
 } from './services/neonService';
 
@@ -18,7 +17,6 @@ import { processVoiceNote } from './services/geminiService';
 import { createSpeechRecognizer, isSpeechRecognitionSupported } from './services/voiceService';
 
 import CareerPlannerView from './components/CareerPlannerView';
-import IdeationHubView from './components/IdeationHubView';
 import QRScannerModal from './components/QRScannerModal';
 import QRGeneratorModal from './components/QRGeneratorModal';
 import DelegateModal from './components/DelegateModal';
@@ -37,7 +35,6 @@ import {
   Loader2, 
   CheckSquare, 
   Compass,
-  Lightbulb,
   QrCode,
   Sparkles
 } from 'lucide-react';
@@ -46,8 +43,8 @@ export default function App() {
   // Google Authenticated User
   const [user, setUser] = useState(() => getCurrentUser());
 
-  // View Mode: 'tasks' | 'ideation' | 'career'
-  const [viewMode, setViewMode] = useState('ideation'); // Default to Ideation Hub flagship!
+  // View Mode: 'tasks' | 'career'
+  const [viewMode, setViewMode] = useState('tasks');
 
   const [tasks, setTasks] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -186,18 +183,6 @@ export default function App() {
       await saveTaskToNeon(newTask, userId);
     } catch (err) {
       showToast('Error saving canonical task to Neon');
-    }
-  };
-
-  // Ingest Idea from QR Scanner into Ideation Hub
-  const handleIngestIdea = async (idea) => {
-    const userId = user ? user.id : 'guest';
-    try {
-      await saveIdeaToNeon(idea, userId);
-      setViewMode('ideation');
-      showToast('Idea ingested into Ideation Hub in Neon Postgres!');
-    } catch (err) {
-      showToast('Error saving idea to Neon');
     }
   };
 
@@ -345,19 +330,10 @@ export default function App() {
       <header className="header">
         <div>
           <div className="header-title">
-            {viewMode === 'ideation' ? 'Ideation Hub' : (viewMode === 'tasks' ? 'Tasks' : 'Career Planner')}
+            {viewMode === 'tasks' ? 'Tasks' : 'Career Planner'}
           </div>
           <div className="header-subtitle" style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            {viewMode === 'ideation' ? (
-              <>
-                <span>10-Stage Shared Ecosystem</span>
-                <span>•</span>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#10b981', fontWeight: 600 }}>
-                  <Database size={11} />
-                  <span>Neon Database</span>
-                </span>
-              </>
-            ) : viewMode === 'tasks' ? (
+            {viewMode === 'tasks' ? (
               <>
                 <span>{isLoading ? 'Loading from Neon...' : (activeCount === 0 ? 'All caught up' : `${activeCount} pending`)}</span>
                 <span>•</span>
@@ -439,17 +415,8 @@ export default function App() {
         </div>
       </header>
 
-      {/* Top Segmented Mode Switcher (3 Verticals) */}
+      {/* Top Segmented Mode Switcher */}
       <div className="header-mode-nav">
-        <button 
-          className={`header-mode-btn ${viewMode === 'ideation' ? 'active' : ''}`}
-          onClick={() => setViewMode('ideation')}
-        >
-          <Lightbulb size={15} />
-          <span>Ideation Hub</span>
-          <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: 'var(--radius-full)', background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b', fontWeight: 700 }}>10 Stages</span>
-        </button>
-
         <button 
           className={`header-mode-btn ${viewMode === 'tasks' ? 'active' : ''}`}
           onClick={() => setViewMode('tasks')}
@@ -469,21 +436,7 @@ export default function App() {
         </button>
       </div>
 
-      {/* VERTICAL 1: IDEATION HUB */}
-      {viewMode === 'ideation' && (
-        <IdeationHubView
-          user={user}
-          showToast={showToast}
-          onOpenQRScanner={() => setIsQRScannerOpen(true)}
-          onOpenVoiceDrawer={() => setIsVoiceDrawerOpen(true)}
-          onSwitchToTasks={() => {
-            setViewMode('tasks');
-            loadTasksFromNeon(user);
-          }}
-        />
-      )}
-
-      {/* VERTICAL 2: CAREER PLANNER */}
+      {/* VIEW 1: CAREER PLANNER */}
       {viewMode === 'career' && (
         <CareerPlannerView
           user={user}
@@ -498,7 +451,7 @@ export default function App() {
         />
       )}
 
-      {/* VERTICAL 3: DAILY TASKS & CANONICAL WORKFLOW */}
+      {/* VIEW 2: DAILY TASKS & CANONICAL WORKFLOW */}
       {viewMode === 'tasks' && (
         <>
           {/* Search Input Bar (when opened) */}
@@ -629,7 +582,6 @@ export default function App() {
         isOpen={isQRScannerOpen}
         onClose={() => setIsQRScannerOpen(false)}
         onIngestTask={handleIngestCanonicalTask}
-        onIngestIdea={handleIngestIdea}
         showToast={showToast}
       />
 
